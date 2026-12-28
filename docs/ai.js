@@ -44,14 +44,15 @@ function aiView(){
  $('#aiReset').onclick=()=>{if(aiBusy)return;if(!confirm('Clear AI chat, focus targets and generated task on this browser?'))return;aiMemory.history=[];aiMemory.focus=[];aiMemory.lastTask=null;aiMemory.lastAudio='';aiContext=null;aiDraft='';aiStopTimer();aiSave();aiView()};
  $('#aiDictate').onclick=aiDictation;
  if($('#aiTimerButton'))$('#aiTimerButton').onclick=aiTimerToggle;
+ SofiaVoice.renderPanel();
  $('#aiLog').scrollTop=$('#aiLog').scrollHeight;
 }
-async function aiSend(raw,overrideMode){
+async function aiSend(raw,overrideMode,voiceTurn=false){
   let message=(raw||'').trim();if(!message||aiBusy)return;
   if(!aiConnected){aiError='Connect your local Ollama model first. Your draft is still here.';aiDraft=message;aiView();return}
   aiError='';aiBusy=true;aiDraft='';let history=aiMemory.history.slice(-10).map(({role,content})=>({role,content}));aiMemory.history.push({role:'user',content:message});
   let context=aiContext|| (aiMemory.lastTask?{prompt:aiMemory.lastTask.prompt,previous_task:aiMemory.lastTask.skill}:null);
-  const payload={message,history,level:aiMemory.level,skill:aiMemory.skill,mode:overrideMode||aiMemory.mode,progress:aiProgress(),focus:aiMemory.focus,taskContext:context};
+  const payload={message,history,voice_turn:voiceTurn,level:aiMemory.level,skill:aiMemory.skill,mode:overrideMode||aiMemory.mode,progress:aiProgress(),focus:aiMemory.focus,taskContext:context};
   aiSave();aiView();
   try{
     let response=await fetch(aiEndpoint+'/api/coach',{method:'POST',headers:aiHeaders(),body:JSON.stringify(payload),signal:AbortSignal.timeout(250000)}),j=await response.json();
@@ -62,8 +63,9 @@ async function aiSend(raw,overrideMode){
     if(j.task){aiMemory.lastTask=j.task;aiMemory.lastAudio=j.swedish_audio||'';aiRemaining=j.task.time_seconds;aiStopTimer()}
     else if(context){aiMemory.lastTask=null;aiMemory.lastAudio='';aiStopTimer()}
     aiContext=null;aiSave();
-    if(protectedAudio&&state.voice)speak(protectedAudio);
-  }catch(e){aiError=e.message;aiDraft=message;aiMemory.history.pop();aiSave()}
+    if(protectedAudio&&state.voice&&location.hash==='#ai'&&(!voiceTurn||SofiaVoice.active)){const spoken=await speak(protectedAudio);return {ok:true,spoken}}
+    return {ok:true,spoken:false};
+  }catch(e){aiError=e.message;aiDraft=message;aiMemory.history.pop();aiSave();return {ok:false,spoken:false}}
   finally{aiBusy=false;if(location.hash==='#ai')aiView()}
 }
 function aiDictation(){
