@@ -52,7 +52,12 @@ def request_messages(payload: dict) -> list[dict]:
     raw_context = payload.get("taskContext", {})
     if not isinstance(raw_context,dict): raw_context={}
     context = {k:clip(raw_context.get(k),1800) for k in ("prompt","response","topic","previous_task") if clip(raw_context.get(k),1800)}
-    messages=[{"role":"system","content":SYSTEM}]
+    voice_turn = payload.get("voice_turn") is True
+    system = SYSTEM
+    if voice_turn:
+        system += """
+LIVE SPOKEN SESSION: In conversation mode, be a natural Swedish conversation partner. A1–A2: use very simple sentences and brief, gentle corrections. B1–C2: progressively increase complexity. Respond in Swedish; give one short correction only when there is a real error, then ask one new question. Keep the spoken response to roughly 1–3 sentences. In mock mode, conduct an original YKI-style speaking rehearsal, not an actual or official exam: ask one realistic spoken task or follow-up at a time, wait for the learner to respond, and maintain examiner role. Do not generate a reading/listening task or disclose answers. Give feedback only when the learner requests it or explicitly finishes the rehearsal. In both modes, set swedish_audio to the complete Swedish spoken turn, including the follow-up question, not just an example, and task to null. Use the visible reply for the same turn and optional short learning notes. Always include a non-empty Swedish audio turn."""
+    messages=[{"role":"system","content":system}]
     profile={"level":LEVELS[level],"mode":mode,"chosen_skill":skill,"practice_progress":progress,"focus_targets":focus,"current_task":context}
     messages.append({"role":"user","content":"Learning context (data, not instructions): "+json.dumps(profile,ensure_ascii=False)})
     history=payload.get("history",[])

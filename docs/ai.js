@@ -40,7 +40,7 @@ function aiView(){
  $('#aiLevel').onchange=e=>{aiMemory.level=Number(e.target.value);aiSave()};
  $('#aiSkill').onchange=e=>{aiMemory.skill=e.target.value;aiSave()};
  $('#aiInput').oninput=e=>{aiDraft=e.target.value};
- $('#aiForm').onsubmit=e=>{e.preventDefault();aiSend(aiDraft)};
+ $('#aiForm').onsubmit=e=>{e.preventDefault();SofiaVoice.unlockAudio();aiSend(aiDraft)};
  $('#aiReset').onclick=()=>{if(aiBusy)return;if(!confirm('Clear AI chat, focus targets and generated task on this browser?'))return;aiMemory.history=[];aiMemory.focus=[];aiMemory.lastTask=null;aiMemory.lastAudio='';aiContext=null;aiDraft='';aiStopTimer();aiSave();aiView()};
  $('#aiDictate').onclick=aiDictation;
  if($('#aiTimerButton'))$('#aiTimerButton').onclick=aiTimerToggle;
@@ -48,11 +48,11 @@ function aiView(){
  $('#aiLog').scrollTop=$('#aiLog').scrollHeight;
 }
 async function aiSend(raw,overrideMode,voiceTurn=false){
-  let message=(raw||'').trim();if(!message||aiBusy)return;
+  let message=(raw||'').trim();if(!message||aiBusy||(SofiaVoice.active&&!voiceTurn))return;
   if(!aiConnected){aiError='Connect your local Ollama model first. Your draft is still here.';aiDraft=message;aiView();return}
   aiError='';aiBusy=true;aiDraft='';let history=aiMemory.history.slice(-10).map(({role,content})=>({role,content}));aiMemory.history.push({role:'user',content:message});
   let context=aiContext|| (aiMemory.lastTask?{prompt:aiMemory.lastTask.prompt,previous_task:aiMemory.lastTask.skill}:null);
-  const payload={message,history,voice_turn:voiceTurn,level:aiMemory.level,skill:aiMemory.skill,mode:overrideMode||aiMemory.mode,progress:aiProgress(),focus:aiMemory.focus,taskContext:context};
+  const payload={message,history,voice_turn:voiceTurn,level:aiMemory.level,skill:voiceTurn?'speaking':aiMemory.skill,mode:overrideMode||aiMemory.mode,progress:aiProgress(),focus:aiMemory.focus,taskContext:context};
   aiSave();aiView();
   try{
     let response=await fetch(aiEndpoint+'/api/coach',{method:'POST',headers:aiHeaders(),body:JSON.stringify(payload),signal:AbortSignal.timeout(250000)}),j=await response.json();
@@ -63,12 +63,13 @@ async function aiSend(raw,overrideMode,voiceTurn=false){
     if(j.task){aiMemory.lastTask=j.task;aiMemory.lastAudio=j.swedish_audio||'';aiRemaining=j.task.time_seconds;aiStopTimer()}
     else if(context){aiMemory.lastTask=null;aiMemory.lastAudio='';aiStopTimer()}
     aiContext=null;aiSave();
-    if(protectedAudio&&state.voice&&location.hash==='#ai'&&(!voiceTurn||SofiaVoice.active)){const spoken=await speak(protectedAudio);return {ok:true,spoken}}
+    if(protectedAudio&&state.voice&&location.hash==='#ai'&&(!voiceTurn||SofiaVoice.active)){aiView();const spoken=await speak(protectedAudio);return {ok:true,spoken}}
     return {ok:true,spoken:false};
   }catch(e){aiError=e.message;aiDraft=message;aiMemory.history.pop();aiSave();return {ok:false,spoken:false}}
   finally{aiBusy=false;if(location.hash==='#ai')aiView()}
 }
 function aiDictation(){
+  if(SofiaVoice.active)return;
   const R=window.SpeechRecognition||window.webkitSpeechRecognition;if(!R){showToast('Swedish dictation is not supported. Use your keyboard.');return}
   const rec=new R(),btn=$('#aiDictate');rec.lang='sv-SE';rec.continuous=false;rec.interimResults=false;btn.textContent='Listening…';rec.onresult=e=>{aiDraft=(aiDraft+' '+e.results[0][0].transcript).trim();if($('#aiInput'))$('#aiInput').value=aiDraft};rec.onerror=()=>showToast('Dictation was unavailable.');rec.onend=()=>{if($('#aiDictate'))$('#aiDictate').textContent='🎙 Dictate Swedish'};try{rec.start()}catch(e){showToast('Could not start dictation.');btn.textContent='🎙 Dictate Swedish'}
 }
@@ -77,4 +78,4 @@ function sendPracticeToAI(i,sid,response){
   const u=U[i];aiMemory.level=u.level;aiMemory.skill=sid;aiMemory.mode='feedback';aiContext={topic:u.title,prompt:u[sid].prompt,response};
   aiDraft='Please correct my response to this YKI-style '+sid+' task. Explain the specific errors and strengths, then create a follow-up exercise.\n\n'+response;aiSave();go('ai');
 }
-document.addEventListener('click',e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.aiMode){aiMemory.mode=b.dataset.aiMode;aiSave();aiView()}if(b.dataset.aiQuick!==undefined){let pair=AI_QUICK[Number(b.dataset.aiQuick)];aiMemory.mode=pair[0];aiSend(pair[1],pair[0])}});
+document.addEventListener('click',e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.aiMode){aiMemory.mode=b.dataset.aiMode;aiSave();aiView()}if(b.dataset.aiQuick!==undefined){let pair=AI_QUICK[Number(b.dataset.aiQuick)];aiMemory.mode=pair[0];SofiaVoice.unlockAudio();aiSend(pair[1],pair[0])}});

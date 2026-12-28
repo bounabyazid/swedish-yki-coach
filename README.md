@@ -30,17 +30,41 @@ A real LLM-based Swedish YKI teaching application powered by Ollama on your comp
 - **Dynamic lessons:** ask for a new speaking, reading, listening or writing task, or a timed YKI-style rehearsal. Model-generated tasks remain separate from practice answer keys.
 - **Personal feedback:** enter your answer, or transcribe a speaking response, and receive strengths, specific corrections, explanations and a next step. A guided practice exercise can send its prompt and your answer to the live tutor.
 - **Learning memory:** focus areas returned by the model are saved locally and supplied to future requests; this is lightweight client-side memory, not model training.
-- **Voice and avatar:** Sofia has a portrait, a speaking indicator and Swedish browser text-to-speech. Recording and dictation depend on device/browser support. Dictation may use the browser provider's speech service.
+- **Interactive 3D teacher:** Sofia loads a rigged, full-body 3D human avatar in the coach panel with blinking, idle head movement, facial moods and a Wave gesture. The original portrait remains a fallback when WebGL or the model is unavailable. Switch back to the portrait at any time.
+- **Voice classroom:** choose Start conversation or Start YKI speaking rehearsal in the AI tutor. Sofia asks a spoken Swedish question, listens when she has finished speaking, transcribes your response, generates the next turn with local Ollama and repeats until you stop. The exchange is turn-based (not simultaneous, interruption-capable full duplex). The microphone is never activated before you start a session. An original YKI-style rehearsal is not an official exam.
 - **Offline guided curriculum:** 36 original exercises across nine units and three difficulty bands, vocabulary, informal placement reading check, timers and self-review remain available even without a model.
 
 The Qwen model is not a certified Swedish teacher. In particular, advanced grammar and stylistic assessments may contain errors. An LLM transcript review cannot judge pronunciation. Generated tasks and practice results are not official YKI questions or grades.
 
+## 3D teacher and Swedish lip-sync
+
+The avatar loads automatically when the coach panel becomes visible (approximately 35 MB and an Internet connection for the pinned 3D assets; data-saver mode keeps it opt-in). The avatar is the reusable CC0 MakeHuman example, not an exact 3D reconstruction of Sofia's previous portrait. Click **Hear Sofia** to test a bundled Swedish greeting. Click **Show portrait** or **Show 3D teacher** to switch modes; **Wave** tests the gestures.
+
+The application works out of the box with an installed Swedish browser/device voice. This device TTS API does not expose its audio waveform, so mouth motion is an approximate Swedish text/word-boundary animation. For audio-driven lip-sync of arbitrary responses (recommended), install the optional on-device neural voice:
+
+```sh
+python -m pip install "piper-tts>=1.9,<2"
+python -m piper_tts.download_voices --data-dir voices sv_SE-nst-medium
+python backend/server.py --piper-model voices/sv_SE-nst-medium.onnx
+```
+
+On Windows use `py` in place of `python` if needed. Keep both the downloaded ONNX model and its matching ONNX JSON configuration in the voices directory. The server also auto-detects this model in that directory. The **AI tutor → Connect / check model** control displays which voice engine is available. If Piper is installed and loaded, the authenticated local bridge synthesizes the Swedish reply as WAV, plays it in Web Audio, and routes the same PCM audio to HeadAudio for audio-driven viseme (mouth-shape) detection. HeadAudio's supplied classifier was trained on English, so Swedish phoneme accuracy is approximate and should not be used for accent assessment. If Piper is not configured, Swedish device speech remains available. The optional GitHub Pages bridge command below works with `--piper-model` as well. If the hosted browser blocks local-network requests use the local app.
+
+Speech recognition requires a supported browser, microphone permission and optionally its speech service. Chrome or Edge are recommended. The session stops or pauses if playback, recognition or AI generation fails. Language level comes from the current AI tutor target selection and the local learning memory. No real-time pronunciation scoring is claimed.
+
+### Open-source dependencies and assets
+
+- [TalkingHead](https://github.com/met4citizen/TalkingHead), MIT, Mika Suominen, pinned commit `7dfb8c08d76ade04d399c9f93347d606cfa426f1`; 3D pose, expressions, blinking and animation. [License](https://github.com/met4citizen/TalkingHead/blob/7dfb8c08d76ade04d399c9f93347d606cfa426f1/LICENSE).
+- The TalkingHead `mpfb.glb` example avatar was created with Blender/MPFB and is listed by its author as CC0 in the upstream [README](https://github.com/met4citizen/TalkingHead/blob/7dfb8c08d76ade04d399c9f93347d606cfa426f1/README.md).
+- [HeadAudio](https://github.com/met4citizen/HeadAudio), MIT, Mika Suominen, pinned commit `fda35c9b21197001787ddebdc877e0cd05ffc52e`; audio-driven visemes. [License](https://github.com/met4citizen/HeadAudio/blob/fda35c9b21197001787ddebdc877e0cd05ffc52e/LICENSE).
+- [Three.js](https://github.com/mrdoob/three.js), MIT, version 0.186.0, WebGL rendering.
+- Optional [Piper](https://github.com/OHF-Voice/piper1-gpl), installed separately by the learner; [Swedish NST medium voice](https://huggingface.co/rhasspy/piper-voices/tree/main/sv/sv_SE/nst/medium) trained by KBLab, dataset listed as CC0. No paid API or cloud TTS service is required for Piper.
+
+The remote static modules and avatar are loaded from their pinned URLs; learner text and audio are not sent to these static asset hosts.
+
 ## GitHub Pages (bounabyazid)
 
-1. Create a repository at https://github.com/new, owner `bounabyazid`, name `swedish-yki-coach`.
-2. Extract the ZIP and upload/commit the project files, preserving the `docs/`, `backend/`, and `tests/` folders.
-3. In repository **Settings → Pages**, choose **Deploy from a branch**, select `main` and **/docs**, and save.
-4. The expected frontend URL is `https://bounabyazid.github.io/swedish-yki-coach/` after GitHub has deployed it.
+The project is stored at https://github.com/bounabyazid/swedish-yki-coach. The frontend is served from `main` → `/docs` at https://bounabyazid.github.io/swedish-yki-coach/ after GitHub Pages finishes deploying the latest commit.
 
 GitHub Pages is static hosting; it **does not execute Python or Ollama**. The most reliable workflow is to run the backend locally and open the local address in the browser; this also keeps the responses on your own machine.
 
@@ -55,16 +79,22 @@ Copy the temporary bridge token printed in the terminal into the GitHub site's *
 backend/
   coach.py          Prompt construction, structured output, Ollama request
   server.py         Loopback-only local HTTP and JSON API
+  speech.py         Optional local Piper WAV synthesis
 docs/
   index.html        Browser interface
   app.js            Guided curriculum, timers, vocabulary, progress
   ai.js             LLM coaching, conversation history, learning focus, connection
   lessons.js        Original YKI-style exercises
   style.css         Responsive layout
-  sofia.png         Tutor portrait
+  avatar.js         3D avatar, lip-sync and hands-free turn-taking
+  avatar.css        Virtual teacher layout and session controls
+  sofia.png         Tutor portrait fallback
+  sofia-hello.wav   Bundled greeting
   .nojekyll
 tests/
   test_coach.py     Unit and local HTTP fixture tests (not live inference)
+  test_speech.py    Validation, synthesis fixture and local endpoint checks
+  test_voice_session.js   Node voice-turn state fixture
 start_windows.bat
 README.md
 ```
@@ -73,6 +103,7 @@ The frontend greeting uses the name Yazid in app.js, and the introductory model 
 ## Test
 ```sh
 python -m unittest discover -s tests -v
+node tests/test_voice_session.js  # optional, requires Node.js
 ```
 After starting the local server, check `http://127.0.0.1:8000/api/health`. It distinguishes whether Ollama is reachable and the requested model is installed. Real generation is only available after the local model is running; integration tests use a fixture server.
 

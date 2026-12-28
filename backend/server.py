@@ -5,6 +5,7 @@ from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import urlparse
 from coach import OllamaCoach
+from speech import LocalSpeech
 
 ROOT=Path(__file__).resolve().parents[1]
 def main():
@@ -12,10 +13,13 @@ def main():
     parser.add_argument("--model", default=os.environ.get("OLLAMA_MODEL","qwen3:14b"))
     parser.add_argument("--port",type=int,default=8000)
     parser.add_argument("--github-origin",default="",help="Optional exact origin, e.g. https://bounabyazid.github.io. Enables authenticated cross-origin AI calls from the GitHub Pages frontend.")
+    parser.add_argument("--piper-model", default=os.environ.get("SOFIA_PIPER_MODEL", ""), help="Optional Swedish Piper ONNX model (with adjacent .onnx.json).")
     args=parser.parse_args()
     if args.github_origin and args.github_origin!="https://bounabyazid.github.io":
         parser.error("Use exactly https://bounabyazid.github.io for this personal GitHub Pages project; edit source for another owner.")
     coach=OllamaCoach(model=args.model)
+    default_voice=ROOT/"voices"/"sv_SE-nst-medium.onnx"
+    voice=LocalSpeech(Path(args.piper_model).expanduser() if args.piper_model else default_voice if default_voice.is_file() else None)
     github_token=secrets.token_urlsafe(32) if args.github_origin else ""
     local_origins={f"http://127.0.0.1:{args.port}",f"http://localhost:{args.port}"}
     # One active model request limits memory pressure on a local computer.
@@ -46,7 +50,7 @@ def main():
         def host_allowed(self):
             return self.headers.get("Host","").lower() in {f"127.0.0.1:{args.port}",f"localhost:{args.port}"}
         def do_OPTIONS(self):
-            if not self.host_allowed() or not self.origin_allowed() or urlparse(self.path).path not in ("/api/coach","/api/health"):
+            if not self.host_allowed() or not self.origin_allowed() or urlparse(self.path).path not in ("/api/coach","/api/health","/api/speech"):
                 self.emit(403,{"error":"Origin or host not permitted."}); return
             self.send_response(204)
             self.send_header("Access-Control-Allow-Origin",self.headers["Origin"])
@@ -60,13 +64,14 @@ def main():
             if urlparse(self.path).path=="/api/health":
                 if self.headers.get("Origin") and not self.origin_allowed(): self.emit(403,{"error":"Origin not permitted."});return
                 if not self.auth_allowed(): self.emit(401,{"error":"Local bridge token required."});return
-                self.emit(200,coach.health());return
+                self.emit(200,{**coach.health(),"voice_ready":voice.ready,"voice_engine":"piper" if voice.ready else "browser"});return
             if self.path.startswith("/api/"): self.emit(404,{"error":"Not found."});return
             super().do_GET()
         def do_POST(self):
             if not self.host_allowed() or not self.origin_allowed() and self.headers.get("Origin"):
                 self.emit(403,{"error":"Origin or host not permitted."});return
-            if urlparse(self.path).path!="/api/coach": self.emit(404,{"error":"Not found."});return
+            route=urlparse(self.path).path
+            if route not in ("/api/coach","/api/speech"): self.emit(404,{"error":"Not found."});return
             if not self.auth_allowed(): self.emit(401,{"error":"Local bridge token required."});return
             if self.headers.get("Content-Type","").split(";")[0]!="application/json":
                 self.emit(415,{"error":"Only JSON requests are accepted."});return
@@ -76,6 +81,11 @@ def main():
                 payload=json.loads(self.rfile.read(n))
                 if not isinstance(payload,dict): raise ValueError("Invalid request.")
             except (ValueError,json.JSONDecodeError): self.emit(400,{"error":"Invalid JSON object."});return
+            if route=="/api/speech":
+                try: self.emit(200,voice.synthesize(payload))
+                except ValueError as e: self.emit(400,{"error":str(e)})
+                except RuntimeError as e: self.emit(503,{"error":str(e)})
+                return
             if not gate.acquire(blocking=False): self.emit(429,{"error":"Sofia is already generating a response. Wait until it finishes."});return
             try:
                 self.emit(200,coach.answer(payload))
@@ -87,6 +97,7 @@ def main():
             super().log_message(fmt,*args_)
     srv=ThreadingHTTPServer(("127.0.0.1",args.port),Handler)
     print(f"\nSofia is ready at http://127.0.0.1:{args.port}/\nModel: {args.model}",flush=True)
+    print("Swedish speech: "+("local Piper ready" if voice.ready else voice.error+" Browser voice remains available."), flush=True)
     if github_token:
         print(f"Optional GitHub Pages bridge: {args.github_origin}\nSession token (enter in Sofia's connection settings, don't commit): {github_token}",flush=True)
     try: srv.serve_forever()
