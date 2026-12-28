@@ -1,0 +1,95 @@
+"""Local web server + restricted AI proxy. Never exposes Ollama on the network."""
+from __future__ import annotations
+import argparse, hmac, json, os, secrets, threading
+from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+from pathlib import Path
+from urllib.parse import urlparse
+from coach import OllamaCoach
+
+ROOT=Path(__file__).resolve().parents[1]
+def main():
+    parser=argparse.ArgumentParser(description="Run Sofia with a local Ollama model.")
+    parser.add_argument("--model", default=os.environ.get("OLLAMA_MODEL","qwen3:14b"))
+    parser.add_argument("--port",type=int,default=8000)
+    parser.add_argument("--github-origin",default="",help="Optional exact origin, e.g. https://bounabyazid.github.io. Enables authenticated cross-origin AI calls from the GitHub Pages frontend.")
+    args=parser.parse_args()
+    if args.github_origin and args.github_origin!="https://bounabyazid.github.io":
+        parser.error("Use exactly https://bounabyazid.github.io for this personal GitHub Pages project; edit source for another owner.")
+    coach=OllamaCoach(model=args.model)
+    github_token=secrets.token_urlsafe(32) if args.github_origin else ""
+    local_origins={f"http://127.0.0.1:{args.port}",f"http://localhost:{args.port}"}
+    # One active model request limits memory pressure on a local computer.
+    gate=threading.BoundedSemaphore(1)
+    class Handler(SimpleHTTPRequestHandler):
+        def __init__(self,*a,**kw): super().__init__(*a,directory=str(ROOT/"docs"),**kw)
+        def end_headers(self):
+            self.send_header("X-Content-Type-Options","nosniff")
+            self.send_header("Referrer-Policy","no-referrer")
+            if self.path.startswith("/api/"): self.send_header("Cache-Control","no-store")
+            super().end_headers()
+        def origin_allowed(self):
+            origin=self.headers.get("Origin","")
+            return origin in local_origins or (bool(args.github_origin) and origin==args.github_origin)
+        def auth_allowed(self):
+            origin=self.headers.get("Origin","")
+            # Same-origin UI or local API clients; remote sites require the rotating token.
+            if origin in local_origins or not origin: return True
+            return bool(args.github_origin and origin==args.github_origin and hmac.compare_digest(self.headers.get("Authorization",""),"Bearer "+github_token))
+        def emit(self,status,body):
+            b=json.dumps(body,ensure_ascii=False).encode("utf-8")
+            self.send_response(status)
+            origin=self.headers.get("Origin","")
+            if origin and self.origin_allowed():
+                self.send_header("Access-Control-Allow-Origin",origin)
+                self.send_header("Vary","Origin")
+            self.send_header("Content-Type","application/json; charset=utf-8");self.send_header("Content-Length",str(len(b)));self.end_headers();self.wfile.write(b)
+        def host_allowed(self):
+            return self.headers.get("Host","").lower() in {f"127.0.0.1:{args.port}",f"localhost:{args.port}"}
+        def do_OPTIONS(self):
+            if not self.host_allowed() or not self.origin_allowed() or urlparse(self.path).path not in ("/api/coach","/api/health"):
+                self.emit(403,{"error":"Origin or host not permitted."}); return
+            self.send_response(204)
+            self.send_header("Access-Control-Allow-Origin",self.headers["Origin"])
+            self.send_header("Access-Control-Allow-Methods","GET, POST, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers","Content-Type, Authorization")
+            self.send_header("Access-Control-Allow-Private-Network","true")
+            self.send_header("Vary","Origin")
+            self.end_headers()
+        def do_GET(self):
+            if not self.host_allowed(): self.emit(403,{"error":"Host not permitted."});return
+            if urlparse(self.path).path=="/api/health":
+                if self.headers.get("Origin") and not self.origin_allowed(): self.emit(403,{"error":"Origin not permitted."});return
+                if not self.auth_allowed(): self.emit(401,{"error":"Local bridge token required."});return
+                self.emit(200,coach.health());return
+            if self.path.startswith("/api/"): self.emit(404,{"error":"Not found."});return
+            super().do_GET()
+        def do_POST(self):
+            if not self.host_allowed() or not self.origin_allowed() and self.headers.get("Origin"):
+                self.emit(403,{"error":"Origin or host not permitted."});return
+            if urlparse(self.path).path!="/api/coach": self.emit(404,{"error":"Not found."});return
+            if not self.auth_allowed(): self.emit(401,{"error":"Local bridge token required."});return
+            if self.headers.get("Content-Type","").split(";")[0]!="application/json":
+                self.emit(415,{"error":"Only JSON requests are accepted."});return
+            try:
+                n=int(self.headers.get("Content-Length","0"))
+                if not 0<n<=64_000: self.emit(413,{"error":"Request too large."});return
+                payload=json.loads(self.rfile.read(n))
+                if not isinstance(payload,dict): raise ValueError("Invalid request.")
+            except (ValueError,json.JSONDecodeError): self.emit(400,{"error":"Invalid JSON object."});return
+            if not gate.acquire(blocking=False): self.emit(429,{"error":"Sofia is already generating a response. Wait until it finishes."});return
+            try:
+                self.emit(200,coach.answer(payload))
+            except ValueError as e: self.emit(400,{"error":str(e)})
+            except RuntimeError as e: self.emit(503,{"error":str(e)})
+            finally: gate.release()
+        def log_message(self,fmt,*args_):
+            # Logs method/path/status only, not learner text.
+            super().log_message(fmt,*args_)
+    srv=ThreadingHTTPServer(("127.0.0.1",args.port),Handler)
+    print(f"\nSofia is ready at http://127.0.0.1:{args.port}/\nModel: {args.model}",flush=True)
+    if github_token:
+        print(f"Optional GitHub Pages bridge: {args.github_origin}\nSession token (enter in Sofia's connection settings, don't commit): {github_token}",flush=True)
+    try: srv.serve_forever()
+    except KeyboardInterrupt: pass
+    finally: srv.server_close()
+if __name__=="__main__": main()
