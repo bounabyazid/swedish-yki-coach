@@ -38,9 +38,11 @@ The Qwen model is not a certified Swedish teacher. In particular, advanced gramm
 
 ## 3D teacher and Swedish lip-sync
 
-The avatar loads automatically when the coach panel becomes visible (approximately 35 MB and an Internet connection for the pinned 3D assets; data-saver mode keeps it opt-in). The avatar is the reusable CC0 MakeHuman example, not an exact 3D reconstruction of Sofia's previous portrait. Click **Hear Sofia** to test a bundled Swedish greeting. Click **Show portrait** or **Show 3D teacher** to switch modes; **Wave** tests the gestures.
+The avatar loads automatically when the coach panel becomes visible (approximately 35 MB and an Internet connection for the pinned 3D assets; data-saver mode keeps it opt-in). The avatar is the reusable CC0 MakeHuman example, not an exact 3D reconstruction of Sofia's previous portrait. Click **Hear greeting** to test a bundled Swedish greeting, or **Test live voice** to synthesize a fresh Swedish phrase. Click **Show portrait** or **Show 3D teacher** to switch modes; **Wave** tests the gestures.
 
-The application works out of the box with an installed Swedish browser/device voice. This device TTS API does not expose its audio waveform, so mouth motion is an approximate Swedish text/word-boundary animation. For audio-driven lip-sync of arbitrary responses (recommended), install the optional on-device neural voice:
+**No Swedish voice installed?** Sofia now automatically uses the Swedish Piper neural voice in a browser Web Worker when the browser has no Swedish system voice (or device speech fails). The first spoken request may download roughly 100 MB of static model/runtime assets; keep the tab open while the progress indicator advances. The Swedish `sv_SE-nst-medium` model is cached in browser storage when supported. Text-to-speech inference runs on the device, not through a remote TTS API, and generated WAV audio drives HeadAudio's mouth shapes. This fallback requires a compatible modern browser with WebAssembly and Web Workers and an Internet connection for the initial download. The browser voice's speaking speed is adjusted at playback.
+
+When a Swedish system voice is installed, Sofia uses that voice without downloading the model. The device speech API does not expose its audio waveform, so its mouth motion is approximate. Alternatively, for local Python-based neural speech (and an option independent of the browser download), install the optional on-device Piper voice:
 
 ```sh
 python -m pip install "piper-tts>=1.9,<2"
@@ -48,7 +50,7 @@ python -m piper_tts.download_voices --data-dir voices sv_SE-nst-medium
 python backend/server.py --piper-model voices/sv_SE-nst-medium.onnx
 ```
 
-On Windows use `py` in place of `python` if needed. Keep both the downloaded ONNX model and its matching ONNX JSON configuration in the voices directory. The server also auto-detects this model in that directory. The **AI tutor → Connect / check model** control displays which voice engine is available. If Piper is installed and loaded, the authenticated local bridge synthesizes the Swedish reply as WAV, plays it in Web Audio, and routes the same PCM audio to HeadAudio for audio-driven viseme (mouth-shape) detection. HeadAudio's supplied classifier was trained on English, so Swedish phoneme accuracy is approximate and should not be used for accent assessment. If Piper is not configured, Swedish device speech remains available. The optional GitHub Pages bridge command below works with `--piper-model` as well. If the hosted browser blocks local-network requests use the local app.
+On Windows use `py` in place of `python` if needed. Keep both the downloaded ONNX model and its matching ONNX JSON configuration in the voices directory. The server also auto-detects this model in that directory. The **AI tutor → Connect / check model** control displays which voice engine is available. If Piper is installed and loaded, the authenticated local bridge synthesizes the Swedish reply as WAV, plays it in Web Audio, and routes the same PCM audio to HeadAudio for audio-driven viseme (mouth-shape) detection. HeadAudio's supplied classifier was trained on English, so Swedish phoneme accuracy is approximate and should not be used for accent assessment. If Python Piper is not configured, Swedish device speech or the browser neural fallback remains available. The optional GitHub Pages bridge command below works with `--piper-model` as well. If the hosted browser blocks local-network requests use the local app.
 
 Speech recognition requires a supported browser, microphone permission and optionally its speech service. Chrome or Edge are recommended. The session stops or pauses if playback, recognition or AI generation fails. Language level comes from the current AI tutor target selection and the local learning memory. No real-time pronunciation scoring is claimed.
 
@@ -58,6 +60,7 @@ Speech recognition requires a supported browser, microphone permission and optio
 - The TalkingHead `mpfb.glb` example avatar was created with Blender/MPFB and is listed by its author as CC0 in the upstream [README](https://github.com/met4citizen/TalkingHead/blob/7dfb8c08d76ade04d399c9f93347d606cfa426f1/README.md).
 - [HeadAudio](https://github.com/met4citizen/HeadAudio), MIT, Mika Suominen, pinned commit `fda35c9b21197001787ddebdc877e0cd05ffc52e`; audio-driven visemes. [License](https://github.com/met4citizen/HeadAudio/blob/fda35c9b21197001787ddebdc877e0cd05ffc52e/LICENSE).
 - [Three.js](https://github.com/mrdoob/three.js), MIT, version 0.186.0, WebGL rendering.
+- [Piper TTS Web](https://github.com/Mintplex-Labs/piper-tts-web), MIT, pinned version `1.0.3`; local browser inference using ONNX Runtime Web and Piper phonemization WASM. The runtime and model are downloaded only for the neural fallback.
 - Optional [Piper](https://github.com/OHF-Voice/piper1-gpl), installed separately by the learner; [Swedish NST medium voice](https://huggingface.co/rhasspy/piper-voices/tree/main/sv/sv_SE/nst/medium) trained by KBLab, dataset listed as CC0. No paid API or cloud TTS service is required for Piper.
 
 The remote static modules and avatar are loaded from their pinned URLs; learner text and audio are not sent to these static asset hosts.
@@ -88,6 +91,7 @@ docs/
   style.css         Responsive layout
   avatar.js         3D avatar, lip-sync and hands-free turn-taking
   avatar.css        Virtual teacher layout and session controls
+  browser-voice-worker.js  On-device Swedish neural voice fallback
   sofia.png         Tutor portrait fallback
   sofia-hello.wav   Bundled greeting
   .nojekyll
@@ -95,6 +99,7 @@ tests/
   test_coach.py     Unit and local HTTP fixture tests (not live inference)
   test_speech.py    Validation, synthesis fixture and local endpoint checks
   test_voice_session.js   Node voice-turn state fixture
+  test_browser_voice.js   Node browser neural fallback fixture
 start_windows.bat
 README.md
 ```
@@ -104,6 +109,7 @@ The frontend greeting uses the name Yazid in app.js, and the introductory model 
 ```sh
 python -m unittest discover -s tests -v
 node tests/test_voice_session.js  # optional, requires Node.js
+node tests/test_browser_voice.js
 ```
 After starting the local server, check `http://127.0.0.1:8000/api/health`. It distinguishes whether Ollama is reachable and the requested model is installed. Real generation is only available after the local model is running; integration tests use a fixture server.
 
