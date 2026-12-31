@@ -9,7 +9,7 @@ const SofiaBrowserAI=(()=>{
   function call(action, data={}, onProgress=()=>{}){
     if(pending)return Promise.reject(Error('Browser AI is already working.'));
     if(!worker){
-      try{worker=new Worker(new URL('browser-ai-worker.js?v=hosted-4',location.href),{type:'module'})}
+      try{worker=new Worker(new URL('browser-ai-worker.js?v=hosted-5',location.href),{type:'module'})}
       catch(e){return Promise.reject(e)}
       worker.onerror=()=>cancel('Browser AI failed to start. Check your internet connection, available memory and browser support, or use Guided practice.');
       worker.onmessageerror=()=>cancel('Browser AI communication failed. Please retry.');
@@ -63,12 +63,14 @@ function sofiaGuidedReply(p){
 function sofiaBrowserMessages(p){
   const level=['A1–A2','B1–B2','C1–C2'][p.level]||'A1–A2';
   const task=p.taskContext?.prompt?'\nExercise: '+String(p.taskContext.prompt).slice(0,1200):'';
-  const mode={conversation:'Samtala med eleven. Besvara frågan och ställ en enkel följdfråga.',feedback:'Rätta ett tydligt fel. Visa en korrekt mening och förklara kort.',explain:'Förklara en grammatikregel eller ett ord med ett exempel.'}[p.taskContext?'feedback':p.mode]||'Hjälp eleven.';
+  const selected=p.taskContext?'feedback':p.mode;
+  const mode={conversation:'Besvara elevens fråga och ställ en enkel följdfråga.',feedback:'Rätta ett tydligt fel. Visa en korrekt mening och förklara kort.',explain:'Förklara en grammatikregel eller ett ord med ett exempel.'}[selected]||'Hjälp eleven.';
+  const examples=selected==='feedback'?[{role:'user',content:'Rätta meningen: Jag bor på Helsingfors.'},{role:'assistant',content:'Säg: Jag bor i Helsingfors. Vi använder i framför en stad.'}]:selected==='explain'?[{role:'user',content:'Hur använder jag ordet brukar?'},{role:'assistant',content:'Brukar betyder att man gör något regelbundet. Jag brukar läsa på kvällen. Vad brukar du göra?'}]:[{role:'user',content:'Hej! Jag heter Sara. Vad heter du?'},{role:'assistant',content:'Hej Sara! Jag heter Sofia. Trevligt att träffas! Var bor du?'}];
   const history=p.history.slice(-4).filter(m=>['user','assistant'].includes(m.role)).map(m=>({role:m.role,content:String(m.content).slice(0,500)}));
   if(history[0]?.role==='assistant')history.shift();
   while(history.at(-1)?.role==='user')history.pop();
-  return [{role:'system',content:'Du är Sofia, en vänlig och kunnig svensklärare. Du hjälper en elev på nivå '+level+'. '+mode+' Svara alltid på korrekt svenska. Skriv två till fyra korta och naturliga meningar. Exempel: Hej! Jag heter Sofia. Trevligt att träffas! Var bor du? Bedöm inte uttal. '+task+' /no_think'+''},
-    ...history,{role:'user',content:String(p.message).slice(0,1600)+''}];
+  return [{role:'system',content:'Du är Sofia, en svensklärare. Elevens nivå är '+level+'. '+mode+' Svara på korrekt svenska med två enkla meningar. Bedöm inte uttal. '+task+' /no_think'},
+    ...examples,...history,{role:'user',content:String(p.message).slice(0,1600)+' /no_think'}];
 }
 async function sofiaBrowserReply(p){
   if((p.mode==='lesson'||p.mode==='mock')&&!p.taskContext)return sofiaPracticeTask(p);

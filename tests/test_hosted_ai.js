@@ -12,8 +12,8 @@ vm.createContext(ctx);
 vm.runInContext(read('lessons.js')+'\n'+read('browser-ai.js')+'\n'+read('ai.js')+'\naiView=()=>{};this.test={connect:aiConnect,send:aiSend,choose:aiChooseProvider,memory:()=>aiMemory,status:()=>({provider:aiProvider,connected:aiConnected,busy:aiBusy,error:aiError}),guided:sofiaGuidedReply,task:sofiaPracticeTask};',ctx);
 (async()=>{
  const t=ctx.test;
- assert.equal(t.status().provider,'browser');
- await t.connect();assert.equal(t.status().connected,true);assert.match(workers[0].url.href,/swedish-yki-coach\/browser-ai-worker/);assert.equal(workers[0].options.type,'module');
+ assert.equal(t.status().provider,'guided');assert.equal(t.status().connected,true);
+ t.choose('browser');await t.connect();assert.equal(t.status().connected,true);assert.match(workers[0].url.href,/swedish-yki-coach\/browser-ai-worker/);assert.equal(workers[0].options.type,'module');
  await t.send('Hej Sofia!');assert.equal(t.memory().history.at(-1).content,'Hej! Hur mår du?');assert.equal(messages.at(-1).action,'generate');
  assert.equal(requests.length,0);
  t.choose('guided');assert.equal(t.status().connected,true);assert.equal(workers[0].terminated,true);

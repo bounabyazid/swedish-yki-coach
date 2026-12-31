@@ -8,7 +8,7 @@ self.onmessage = async ({data}) => {
   const {id, action, messages} = data;
   try {
     if (action === 'load') {
-      generator ??= await pipeline('text-generation', 'onnx-community/Qwen3-1.7B-ONNX', {
+      generator ??= await pipeline('text-generation', 'onnx-community/Qwen3-0.6B-ONNX', {
         device: 'wasm', dtype: 'q8',
         progress_callback: (p) => {
           if (p.status === 'progress') self.postMessage({id, progress: Math.max(0, Math.min(100, Math.round(p.progress||0))), file: p.file || ''});
@@ -20,7 +20,7 @@ self.onmessage = async ({data}) => {
       if (!generator) throw Error('Start the browser AI first.');
       let prompt = generator.tokenizer.apply_chat_template(messages, {tokenize:false, add_generation_prompt:true, enable_thinking:false});
       if (/<think>\s*$/.test(prompt)) prompt += '\n</think>\n\n';
-      const output = await generator(prompt, {max_new_tokens: 80, do_sample: true, temperature: 0.6, top_p: 0.8, top_k:20, repetition_penalty:1.08, return_full_text: false});
+      const output = await generator(prompt, {max_new_tokens: 80, do_sample: false, repetition_penalty:1.08, return_full_text: false});
       let answer = output?.[0]?.generated_text;
       if (Array.isArray(answer)) answer = answer.filter(m=>m.role==='assistant').at(-1)?.content;
       if(typeof answer==='string'){
