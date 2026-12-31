@@ -8,8 +8,21 @@ let sessionPromise=null, active=null;
 function report(type,details={}){if(active!==null)self.postMessage({id:active,type,...details})}
 async function getSession(){
   if(!sessionPromise)sessionPromise=(async()=>{
-    const {TtsSession}=await import(RUNTIME);
-    return await TtsSession.create({voiceId:VOICE,progress:({loaded,total})=>report('progress',{loaded,total})});
+    const tts=await import(RUNTIME);
+    const create=()=>tts.TtsSession.create({voiceId:VOICE,progress:({loaded,total})=>report('progress',{loaded,total})});
+    const initialize=async()=>{
+      try{return await create()}
+      catch(e){
+        // A truncated/corrupt downloaded model can otherwise poison retries.
+        // Remove only Sofia's cached voice asset, not learner data or other voices.
+        if(!/protobuf|no graph|invalid model|invalid.*onnx/i.test(String(e?.message||e))||typeof tts.remove!=='function')throw e;
+        report('status',{message:'Repairing cached Swedish voice · downloading again…'});
+        await tts.remove(VOICE);
+        return await create();
+      }
+    };
+    // Avoid simultaneous model downloads to the same storage file across tabs.
+    return navigator.locks?.request?await navigator.locks.request('sofia-swedish-voice-cache',initialize):await initialize();
   })();
   return sessionPromise;
 }

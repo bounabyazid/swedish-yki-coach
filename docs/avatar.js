@@ -170,7 +170,7 @@ const SofiaVoice=(()=>{
   function browserWav(text,id){
     return new Promise((resolve,reject)=>{
       if(!window.Worker){reject(Error('Web Workers unavailable'));return}
-      if(!browserVoiceWorker)browserVoiceWorker=new Worker(new URL('browser-voice-worker.js?v=audio-20261231',location.href),{type:'module'});
+      if(!browserVoiceWorker)browserVoiceWorker=new Worker(new URL('browser-voice-worker.js?v=voice-repair-1',location.href),{type:'module'});
       const worker=browserVoiceWorker;let done=false,timer;
       const finish=(value,error,restart=false)=>{
         if(done)return;done=true;clearTimeout(timer);worker.removeEventListener('message',onMessage);worker.removeEventListener('error',onError);
