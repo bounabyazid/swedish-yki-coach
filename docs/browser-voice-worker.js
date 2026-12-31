@@ -18,7 +18,20 @@ async function getSession(){
         if(!/protobuf|no graph|invalid model|invalid.*onnx/i.test(String(e?.message||e))||typeof tts.remove!=='function')throw e;
         report('status',{message:'Repairing cached Swedish voice · downloading again…'});
         await tts.remove(VOICE);
-        return await create();
+        // The pinned Piper runtime caches its TtsSession instance, including
+        // a rejected initialization promise. Discard that failed singleton.
+        if('_instance' in tts.TtsSession)tts.TtsSession._instance=null;
+        const fetchOriginal=self.fetch;
+        if(typeof fetchOriginal==='function')self.fetch=async(input,init)=>{
+          const url=typeof input==='string'?input:input?.url||String(input);
+          if(url.includes('huggingface.co')&&url.includes(VOICE)){
+            const response=await fetchOriginal.call(self,input,{...init,cache:'reload'});
+            if(!response.ok||response.headers.get('content-type')?.includes('text/html'))throw Error('Swedish voice download did not return model data.');
+            return response;
+          }
+          return fetchOriginal.call(self,input,init);
+        };
+        try{return await create()}finally{if(typeof fetchOriginal==='function')self.fetch=fetchOriginal}
       }
     };
     // Avoid simultaneous model downloads to the same storage file across tabs.
