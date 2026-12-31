@@ -9,6 +9,63 @@ const SofiaVoice=(()=>{
   let session=false, sessionId=0, sessionMode='conversation', rec=null, retryTimer=null, emptyTurns=0, stage='Ready', caption='', mouthFrame=0;
   let speechActive=false, currentEngine='idle', portraitOnly=false, automaticAttempted=false;
   let browserVoiceWorker=null, browserVoiceReady=false, preparingVoice=false;
+  let lastClip=null, directUrl=null, directAudio=null, audioDetail='';
+  function reportAudio(message){
+    audioDetail=message;
+    for(const id of ['audioDiagnostics','listeningAudioStatus']){
+      const node=el(id);if(node)node.textContent=id==='listeningAudioStatus'?stage+(message?' · '+message:''):message;
+    }
+  }
+  function rememberClip(buffer,text,rate){
+    // Retain a copy: decodeAudioData consumes its ArrayBuffer.
+    lastClip={buffer:buffer.slice(0),text,rate};
+    const b=el('replayDirect');if(b)b.disabled=false;
+  }
+  function clearDirect(){
+    if(directAudio){directAudio.pause();directAudio.removeAttribute('src');directAudio.load();directAudio.hidden=true}
+    if(directUrl){URL.revokeObjectURL(directUrl);directUrl=null}
+  }
+  function directPlayback(clip,id){
+    if(id!==speechId||!clip)return Promise.resolve(false);
+    const player=el('directAudio');if(!player||typeof player.play!=='function')return Promise.resolve(false);
+    clearDirect();
+    directAudio=player;
+    directUrl=URL.createObjectURL(new Blob([clip.buffer],{type:'audio/wav'}));
+    player.src=directUrl;player.hidden=false;player.muted=false;player.volume=1;player.playbackRate=clip.rate;const details=player.closest?.('details');if(details)details.open=true;
+    return new Promise(resolve=>{
+      let done=false;
+      const finish=(ok,message)=>{
+        if(done)return;done=true;
+        player.onplaying=player.onended=player.onerror=player.onpause=null;
+        if(id===speechId){
+          cancelPlayback=null;preparingVoice=false;currentEngine='idle';resetMouth();speaking(false);
+          setStage(ok?'Ready':'Direct audio paused or unavailable');if(message)reportAudio(message);
+        }
+        resolve(ok);
+      };
+      cancelPlayback=()=>{finish(false);player.pause();clearDirect()};
+      player.onplaying=()=>{if(id!==speechId)return;currentEngine='html';speaking(true);face('happy');setStage('Sofia is speaking',clip.text);reportAudio('Standard audio player is playing · check speaker volume and output device.');resetMouth();nativeMouth(clip.text,clip.rate)};
+      player.onended=()=>finish(true,'Standard audio playback finished.');
+      player.onerror=()=>finish(false,'The standard player could not decode or play this audio.');
+      player.onpause=()=>{if(!player.ended)finish(false,'Standard audio paused. Use Replay direct audio to restart.')};
+      setStage('Starting standard audio player',clip.text);
+      player.play().catch(e=>{finish(false,'Playback was blocked. Press Play in the audio player or Replay direct audio.');console.warn('Direct audio:',e)});
+    });
+  }
+  async function playWav(buffer,text,id,rate=1){
+    if(id!==speechId)return false;
+    rememberClip(buffer,text,rate);
+    if(el('audioOutput')?.value==='direct')return await directPlayback(lastClip,id);
+    try{return await wavPlayback(buffer,text,id,rate)}
+    catch(e){
+      if(id!==speechId)return false;
+      console.warn('Web Audio playback failed:',e);
+      if(cancelPlayback){const cancel=cancelPlayback;cancelPlayback=null;cancel()}
+      try{audioSource?.stop()}catch(_){}audioSource=null;
+      reportAudio('Web Audio failed; trying the standard audio player.');
+      return await directPlayback(lastClip,id);
+    }
+  }
   function deviceSwedishVoice(){try{const list=window.speechSynthesis?.getVoices()||[];return list.find(v=>v.lang.toLowerCase()==='sv-fi')||list.find(v=>/^sv(?:-|_)/i.test(v.lang)||v.lang.toLowerCase()==='sv')}catch(e){return null}}
   const el=id=>document.getElementById(id);
   const supported=()=>!!(window.SpeechRecognition||window.webkitSpeechRecognition);
@@ -17,7 +74,8 @@ const SofiaVoice=(()=>{
   function update(){
     const b=el('avatarEnable'); if(b){b.disabled=loading;b.textContent=loading?'Loading 3D…':loaded?(portraitOnly?'Show 3D teacher':'Show portrait'):'Enable 3D teacher'}
     const status=el('avatarStatus');if(status)status.textContent=stage;
-    const c=el('voiceCaption');if(c)c.textContent=caption;
+    const c=el('voiceCaption');if(c)c.textContent=typeof task!=='undefined'&&task?.sid==='listening'&&caption===task.q?.text?'':caption;
+    const listenStatus=el('listeningAudioStatus');if(listenStatus)listenStatus.textContent=stage+(audioDetail?' · '+audioDetail:'');
     for(const id of ['voiceSessionStart','voiceMockStart']){const s=el(id);if(s)s.disabled=session||aiBusy||!aiConnected||!supported()}
     const stop=el('voiceSessionStop');if(stop)stop.disabled=!session;
     const label=el('voiceSessionState');if(label)label.textContent=session?stage:'Ready for a voice conversation';
@@ -32,7 +90,7 @@ const SofiaVoice=(()=>{
   function face(mood){if(!loaded)return;try{head.setMood(mood);head.lookAtCamera(850);if(mood==='happy')head.speakWithHands()}catch(e){console.debug('Avatar reaction:',e.message)}}
   function fixed(key,value){if(loaded&&head.mtAvatar?.[key])head.setFixedValue(key,value,55)}
   const visemeKeys=['viseme_aa','viseme_E','viseme_I','viseme_O','viseme_U','viseme_PP','viseme_SS','viseme_TH','viseme_DD','viseme_FF','viseme_kk','viseme_nn','viseme_RR','viseme_CH','viseme_sil'];
-  function resetMouth(){cancelAnimationFrame(mouthFrame);mouthFrame=0;for(const k of ['jawOpen','mouthFunnel','mouthPucker',...visemeKeys])fixed(k,null);if(headAudio){headAudio.visemeActive=-1;headAudio.visemeAlphas.fill(0)}if(head)for(const k of visemeKeys){if(head.mtAvatar?.[k])Object.assign(head.mtAvatar[k],{newvalue:0,needsUpdate:true})}}
+  function resetMouth(){cancelAnimationFrame(mouthFrame);mouthFrame=0;for(const k of ['jawOpen','mouthFunnel','mouthPucker',...visemeKeys])fixed(k,null);if(headAudio){headAudio.visemeActive=-1;headAudio.visemeAlphas?.fill(0)}if(head)for(const k of visemeKeys){if(head.mtAvatar?.[k])Object.assign(head.mtAvatar[k],{newvalue:0,needsUpdate:true})}}
   // Browser speech provides boundary events on some voices, but no PCM stream.
   // This fallback approximates Swedish mouth shapes from local text and timing.
   function nativeMouth(text,rate){
@@ -76,14 +134,23 @@ const SofiaVoice=(()=>{
     }catch(e){console.warn('3D avatar unavailable',e);if(candidate)try{candidate.stopSpeaking();candidate.stop()}catch(_){};el('avatarCanvas').replaceChildren();el('avatarCanvas').hidden=true;if(!session&&!speechActive&&!preparingVoice)setStage('3D unavailable · portrait mode');if(interactive)showToast('3D could not load. Check WebGL and Internet access, then try again.');return false}
     finally{loading=false;update()}
   }
-  function cancelSpeech(){speechId++;preparingVoice=false;if(cancelPlayback){let f=cancelPlayback;cancelPlayback=null;f()}try{window.speechSynthesis?.cancel()}catch(e){}try{audioSource?.stop()}catch(e){}audioSource=null;currentEngine='idle';resetMouth();speaking(false)}
+  function cancelSpeech(){speechId++;preparingVoice=false;if(cancelPlayback){let f=cancelPlayback;cancelPlayback=null;f()}try{window.speechSynthesis?.cancel()}catch(e){}try{audioSource?.stop()}catch(e){}audioSource=null;currentEngine='idle';resetMouth();speaking(false);if(directAudio&&!directAudio.paused)directAudio.pause()}
   async function wavPlayback(buffer,text,id,rate=1){
     const audio=audioContext();await Promise.race([audio.resume(),new Promise((_,reject)=>setTimeout(()=>reject(Error('Audio playback was blocked')),2500))]);if(id!==speechId)return false;
     const decoded=await audio.decodeAudioData(buffer);if(id!==speechId)return false;
+    if(decoded.numberOfChannels&&typeof decoded.getChannelData==='function'){
+      let peak=0;for(let i=0;i<decoded.numberOfChannels;i++){const samples=decoded.getChannelData(i);for(let j=0;j<samples.length;j++)peak=Math.max(peak,Math.abs(samples[j]));}
+      if(!Number.isFinite(peak)||peak<0.0001){reportAudio('Warning: decoded WAV contains no measurable speech signal.');throw Error('Generated WAV contains no measurable speech signal')}
+      reportAudio('Audio decoded: '+decoded.duration.toFixed(1)+' s · signal peak '+Math.round(peak*100)+'% · Web Audio '+audio.state+'.');
+    }
     return new Promise(resolve=>{
       const src=audio.createBufferSource(), gain=audio.createGain();src.buffer=decoded;src.playbackRate.value=rate;src.connect(gain);audioSource=src;currentEngine='wav';
       let analyser=null,delay=null,frame=0,done=false,tail=null;
-      if(headAudio&&loaded){gain.connect(headAudio);delay=audio.createDelay(.3);delay.delayTime.value=.08;gain.connect(delay);delay.connect(audio.destination)}
+      if(headAudio&&loaded){
+        // Keep a direct audible route independent of the viseme worklet.
+        delay=audio.createDelay(.3);delay.delayTime.value=.08;gain.connect(delay);delay.connect(audio.destination);
+        try{gain.connect(headAudio)}catch(e){console.warn('Lip-sync input unavailable:',e);nativeMouth(text,rate)}
+      }
       else{gain.connect(audio.destination);analyser=audio.createAnalyser();gain.connect(analyser);let a=new Float32Array(analyser.fftSize);const tick=()=>{analyser.getFloatTimeDomainData(a);let rms=Math.sqrt(a.reduce((s,v)=>s+v*v,0)/a.length);fixed('jawOpen',Math.min(.75,rms*5));frame=requestAnimationFrame(tick)};tick()}
       const finish=ok=>{if(done)return;done=true;clearTimeout(tail);cancelAnimationFrame(frame);for(const n of [src,gain,delay,analyser])try{n?.disconnect()}catch(e){};currentEngine='idle';resetMouth();speaking(false);if(id===speechId){cancelPlayback=null;audioSource=null;setStage('Ready')};resolve(ok)};
       cancelPlayback=()=>{try{src.stop()}catch(e){}finish(false)};
@@ -103,7 +170,7 @@ const SofiaVoice=(()=>{
   function browserWav(text,id){
     return new Promise((resolve,reject)=>{
       if(!window.Worker){reject(Error('Web Workers unavailable'));return}
-      if(!browserVoiceWorker)browserVoiceWorker=new Worker(new URL('browser-voice-worker.js',location.href),{type:'module'});
+      if(!browserVoiceWorker)browserVoiceWorker=new Worker(new URL('browser-voice-worker.js?v=audio-20261231',location.href),{type:'module'});
       const worker=browserVoiceWorker;let done=false,timer;
       const finish=(value,error,restart=false)=>{
         if(done)return;done=true;clearTimeout(timer);worker.removeEventListener('message',onMessage);worker.removeEventListener('error',onError);
@@ -116,7 +183,7 @@ const SofiaVoice=(()=>{
         if(data.type==='progress'){const mb=Math.round(data.loaded/1048576);const progress=data.total>0?Math.min(100,Math.round(data.loaded/data.total*100))+'%':mb+' MB';setStage('Downloading Swedish voice · '+progress,text)}
         else if(data.type==='status')setStage(data.message,text);
         else if(data.type==='audio'){browserVoiceReady=true;update();finish(data.buffer,null)}
-        else if(data.type==='error')finish(null,Error(data.message),true);
+        else if(data.type==='error')finish(null,Error(data.message+(data.detail?' '+data.detail:'')),true);
       };
       const onError=()=>finish(null,Error('Browser voice worker failed'),true);
       worker.addEventListener('message',onMessage);worker.addEventListener('error',onError);
@@ -128,24 +195,26 @@ const SofiaVoice=(()=>{
   }
   async function speak(text,rate=1,force=false){
     if(!text||(!state.voice&&!force))return false;
-    cancelSpeech();const id=speechId;preparingVoice=true;setStage('Preparing speech',text);
+    // Repeated clicks used to terminate the worker and restart its first download.
+    if(preparingVoice&&caption===text){reportAudio('Voice is already loading. Please wait or press Stop to cancel.');return false}
+    cancelSpeech();clearDirect();lastClip=null;const replay=el('replayDirect');if(replay)replay.disabled=true;audioDetail='';reportAudio('');const id=speechId;preparingVoice=true;setStage('Preparing speech',text);
     // Unlock Web Audio only when this call occurs within an explicit user gesture.
     if(navigator.userActivation?.isActive){try{audioContext().resume().catch(()=>{})}catch(e){}}
     if(aiHealth?.voice_ready){try{
       const r=await fetch(aiEndpoint+'/api/speech',{method:'POST',headers:aiHeaders(),body:JSON.stringify({text,rate}),signal:AbortSignal.timeout(60000)});
       if(!r.ok)throw Error('Local voice did not respond');const j=await r.json();if(id!==speechId)return false;
-      const raw=Uint8Array.from(atob(j.audio),c=>c.charCodeAt(0));return await wavPlayback(raw.buffer,text,id);
+      const raw=Uint8Array.from(atob(j.audio),c=>c.charCodeAt(0));return await playWav(raw.buffer,text,id);
     }catch(e){if(id!==speechId)return false;showToast('Local voice unavailable; trying browser speech.')}}
     if(id!==speechId)return false;
-    if(text==='Hej! Jag heter Sofia. Välkommen! Vi ska lära oss svenska tillsammans. Vi börjar med grunderna.'&&rate===1){try{let r=await fetch('sofia-hello.wav');if(!r.ok)throw Error('Sample unavailable');return await wavPlayback(await r.arrayBuffer(),text,id)}catch(e){if(id!==speechId)return false}}
+    if(text==='Hej! Jag heter Sofia. Välkommen! Vi ska lära oss svenska tillsammans. Vi börjar med grunderna.'&&rate===1){try{let r=await fetch('sofia-hello.wav');if(!r.ok)throw Error('Sample unavailable');return await playWav(await r.arrayBuffer(),text,id)}catch(e){if(id!==speechId)return false}}
     // If there is no Swedish system voice, never rely on a mismatched language.
     // Use the locally running Piper browser model instead (no learner text to a TTS API).
     const voice=deviceSwedishVoice();
-    if(voice){const ok=await nativePlayback(text,rate,id,voice);if(ok||id!==speechId)return ok;}
+    if(voice&&el('audioOutput')?.value!=='direct'){const ok=await nativePlayback(text,rate,id,voice);if(ok||id!==speechId)return ok;}
     try{
       const buffer=await browserWav(text,id);if(!buffer||id!==speechId)return false;
-      return await wavPlayback(buffer,text,id,rate);
-    }catch(e){if(id!==speechId)return false;console.warn('Browser Swedish speech:',e);preparingVoice=false;setStage('Swedish voice unavailable · see voice setup',text);showToast('Browser voice could not load. Check your Internet connection or enable Swedish Windows speech / local Piper.');return false}
+      return await playWav(buffer,text,id,rate);
+    }catch(e){if(id!==speechId)return false;console.warn('Browser Swedish speech:',e);preparingVoice=false;setStage('Swedish voice unavailable · see voice setup',text);reportAudio('Neural voice error: '+(e?.message||'unknown error')+'. Try again or test the bundled greeting.');showToast('Browser voice could not load. Check the audio status for details.');return false}
 
   }
   function stopSession(){session=false;sessionId++;clearTimeout(retryTimer);try{rec?.abort()}catch(e){}rec=null;cancelSpeech();setStage('Ready','');}
@@ -191,6 +260,14 @@ const SofiaVoice=(()=>{
   }
   function init(){
     el('avatarEnable').onclick=()=>enable(true);
+    const replay=el('replayDirect');if(replay)replay.onclick=()=>{
+      if(!lastClip)return;
+      if(session)stopSession();else cancelSpeech();
+      directPlayback(lastClip,speechId);
+    };
+    const output=el('audioOutput');if(output)output.onchange=()=>{
+      reportAudio(output.value==='direct'?'Standard audio selected. Generated speech plays in the browser media player.':'Automatic audio selected. 3D lip-sync uses Web Audio.');
+    };
     el('avatarWave').onclick=()=>{if(!loaded||portraitOnly){showToast('Show the 3D teacher first.');return}face('happy');try{head.playGesture('handup',2,true);setStage('Hej!')}catch(e){}};
     el('avatarStop').onclick=()=>{if(session)stopSession();else{cancelSpeech();setStage('Ready','')}};
     update();

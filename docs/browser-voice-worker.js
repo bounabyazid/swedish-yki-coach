@@ -27,7 +27,7 @@ self.addEventListener('message',async event=>{
     self.postMessage({id,type:'audio',buffer},[buffer]);
   }catch(e){
     sessionPromise=null;
-    report('error',{message:'Browser Swedish voice could not start.'});
+    report('error',{message:'Browser Swedish voice could not start.',detail:String(e?.message||e).slice(0,200)});
     console.warn('Browser TTS:',e);
   }finally{active=null}
 });

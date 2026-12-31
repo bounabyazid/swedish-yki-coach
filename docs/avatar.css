@@ -3,3 +3,5 @@
 
 /* Keep Sofia's portrait visible until WebGL has finished loading. */
 #avatarStage:not(.avatar-ready) #avatarCanvas{opacity:0;pointer-events:none}#avatarStage.avatar-ready #avatarCanvas{opacity:1}#voiceSessionPanel #voiceSessionState{white-space:normal}.voice-session-panel .row{flex-wrap:wrap}
+
+.audio-help{font-size:12px;margin:6px 0 10px}.audio-help summary{cursor:pointer;color:var(--green);font-weight:650}.audio-help label,.audio-help select,.audio-help button,.audio-help audio{display:block;width:100%;margin:6px 0}.audio-help audio[hidden]{display:none}.audio-help p{margin:4px 0}.audio-help a{color:var(--green)}
