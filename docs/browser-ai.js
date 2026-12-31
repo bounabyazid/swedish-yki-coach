@@ -9,7 +9,7 @@ const SofiaBrowserAI=(()=>{
   function call(action, data={}, onProgress=()=>{}){
     if(pending)return Promise.reject(Error('Browser AI is already working.'));
     if(!worker){
-      try{worker=new Worker(new URL('browser-ai-worker.js?v=hosted-2',location.href),{type:'module'})}
+      try{worker=new Worker(new URL('browser-ai-worker.js?v=hosted-3',location.href),{type:'module'})}
       catch(e){return Promise.reject(e)}
       worker.onerror=()=>cancel('Browser AI failed to start. Check your internet connection, available memory and browser support, or use Guided practice.');
       worker.onmessageerror=()=>cancel('Browser AI communication failed. Please retry.');
@@ -65,8 +65,10 @@ function sofiaBrowserMessages(p){
   const task=p.taskContext?.prompt?'\nExercise: '+String(p.taskContext.prompt).slice(0,1200):'';
   const mode={conversation:'Samtala med eleven. Besvara frågan och ställ en enkel följdfråga.',feedback:'Rätta ett tydligt fel. Visa en korrekt mening och förklara kort.',explain:'Förklara en grammatikregel eller ett ord med ett exempel.'}[p.taskContext?'feedback':p.mode]||'Hjälp eleven.';
   const history=p.history.slice(-4).filter(m=>['user','assistant'].includes(m.role)).map(m=>({role:m.role,content:String(m.content).slice(0,500)}));
-  return [{role:'system',content:'Du är Sofia, en vänlig och kunnig svensklärare. Du hjälper en elev på nivå '+level+'. '+mode+' Svara alltid på korrekt svenska. Skriv två till fyra korta och naturliga meningar. Bedöm inte uttal. '+task+' /no_think'},
-    ...history,{role:'user',content:String(p.message).slice(0,1600)+' /no_think'}];
+  if(history[0]?.role==='assistant')history.shift();
+  while(history.at(-1)?.role==='user')history.pop();
+  return [{role:'system',content:'Du är Sofia, en vänlig och kunnig svensklärare. Du hjälper en elev på nivå '+level+'. '+mode+' Svara alltid på korrekt svenska. Skriv två till fyra korta och naturliga meningar. Bedöm inte uttal. '+task+''},
+    ...history,{role:'user',content:String(p.message).slice(0,1600)+''}];
 }
 async function sofiaBrowserReply(p){
   if((p.mode==='lesson'||p.mode==='mock')&&!p.taskContext)return sofiaPracticeTask(p);

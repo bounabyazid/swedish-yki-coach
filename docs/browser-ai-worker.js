@@ -8,8 +8,8 @@ self.onmessage = async ({data}) => {
   const {id, action, messages} = data;
   try {
     if (action === 'load') {
-      generator ??= await pipeline('text-generation', 'onnx-community/Qwen3-0.6B-ONNX', {
-        device: 'wasm', dtype: 'q8',
+      generator ??= await pipeline('text-generation', 'onnx-community/gemma-3-1b-it-ONNX', {
+        device: 'wasm', dtype: 'q4',
         progress_callback: (p) => {
           if (p.status === 'progress') self.postMessage({id, progress: Math.max(0, Math.min(100, Math.round(p.progress||0))), file: p.file || ''});
           else if (p.status === 'initiate' || p.status === 'done') self.postMessage({id, status: p.status, file: p.file||''});
@@ -18,17 +18,9 @@ self.onmessage = async ({data}) => {
       self.postMessage({id, result: true});
     } else if (action === 'generate') {
       if (!generator) throw Error('Start the browser AI first.');
-      // Explicitly close the thinking prefill for short, direct language-tutor answers.
-      let prompt = generator.tokenizer.apply_chat_template(messages, {tokenize:false, add_generation_prompt:true, enable_thinking:false});
-      if (/<think>\s*$/.test(prompt)) prompt += '\n</think>\n\n';
-      const output = await generator(prompt, {max_new_tokens: 112, do_sample: true, temperature: 0.7, top_p: 0.8, top_k:20, repetition_penalty:1.08, return_full_text: false});
+      const output = await generator(messages, {max_new_tokens: 96, do_sample: false, repetition_penalty:1.05, return_full_text: false});
       let answer = output?.[0]?.generated_text;
       if (Array.isArray(answer)) answer = answer.filter(m=>m.role==='assistant').at(-1)?.content;
-      if(typeof answer==='string'){
-        answer=answer.replace(/<think>[\s\S]*?<\/think>/g,'').trim();
-        if(answer.includes('</think>'))answer=answer.split('</think>').at(-1).trim();
-        if(answer.includes('<think>'))throw Error('The model did not finish its answer. Try a shorter question.');
-      }
       if (typeof answer !== 'string' || !answer.trim()) throw Error('The model returned an empty reply. Try again.');
       self.postMessage({id, result: answer.trim()});
     } else throw Error('Unknown browser AI action.');
