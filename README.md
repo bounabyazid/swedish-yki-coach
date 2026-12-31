@@ -1,8 +1,12 @@
-# Svenska med Sofia — local AI YKI agent
+# Svenska med Sofia — Swedish YKI coach
 
-A real LLM-based Swedish YKI teaching application powered by Ollama on your computer. The Python backend constructs context-aware prompts and validates structured model responses. The avatar, exercises, timers, audio controls, and progress dashboard run in a browser. No OpenAI API key, paid API, or Python package installation is required.
+A Swedish YKI teaching application with browser AI, instant guided practice, and an optional local Ollama backend. The avatar, exercises, timers, audio controls, and progress dashboard run in the browser. No paid API or key is required.
 
-## Quick start (Windows, macOS, Linux)
+## Use Sofia on GitHub Pages (no installation)
+
+Open https://bounabyazid.github.io/swedish-yki-coach/#ai and select **Browser AI**, then **Start browser AI**. Transformers.js downloads the Qwen2.5 0.5B instruction model (quantized ONNX, about 512 MB plus runtime) and runs it in a WebAssembly worker on your device. Allow time for the first download and initialization; the browser can cache model files. No API key, Python server or localhost bridge is required. Use a recent desktop browser with adequate memory and internet access to the CDN and Hugging Face model files. Swedish replies from this small model may be inaccurate; use a larger local model for more advanced coaching. Guided practice provides built-in exercises, answer checks and scripted conversation without loading an AI model; it does not offer generative corrections. Listening and timed exercises use existing original YKI-style content; no official YKI score is provided.
+
+## Optional local Ollama setup (Windows, macOS, Linux)
 
 1. Install [Ollama](https://ollama.com/download) and Python 3.10+.
 2. Open a terminal. Download the recommended multilingual model:
@@ -31,7 +35,7 @@ A real LLM-based Swedish YKI teaching application powered by Ollama on your comp
 - **Personal feedback:** enter your answer, or transcribe a speaking response, and receive strengths, specific corrections, explanations and a next step. A guided practice exercise can send its prompt and your answer to the live tutor.
 - **Learning memory:** focus areas returned by the model are saved locally and supplied to future requests; this is lightweight client-side memory, not model training.
 - **Interactive 3D teacher:** Sofia loads a rigged, full-body 3D human avatar in the coach panel with blinking, idle head movement, facial moods and a Wave gesture. The original portrait remains a fallback when WebGL or the model is unavailable. Switch back to the portrait at any time.
-- **Voice classroom:** choose Start conversation or Start YKI speaking rehearsal in the AI tutor. Sofia asks a spoken Swedish question, listens when she has finished speaking, transcribes your response, generates the next turn with local Ollama and repeats until you stop. The exchange is turn-based (not simultaneous, interruption-capable full duplex). The microphone is never activated before you start a session. An original YKI-style rehearsal is not an official exam.
+- **Voice classroom:** choose Start conversation or Start YKI speaking rehearsal in the AI tutor. Sofia asks a spoken Swedish question, listens when she has finished speaking, transcribes your response, generates the next turn with the selected coaching engine and repeats until you stop. The exchange is turn-based (not simultaneous, interruption-capable full duplex). The microphone is never activated before you start a session. An original YKI-style rehearsal is not an official exam.
 - **Offline guided curriculum:** 36 original exercises across nine units and three difficulty bands, vocabulary, informal placement reading check, timers and self-review remain available even without a model.
 
 The Qwen model is not a certified Swedish teacher. In particular, advanced grammar and stylistic assessments may contain errors. An LLM transcript review cannot judge pronunciation. Generated tasks and practice results are not official YKI questions or grades.
@@ -69,13 +73,13 @@ The remote static modules and avatar are loaded from their pinned URLs; learner 
 
 The project is stored at https://github.com/bounabyazid/swedish-yki-coach. The frontend is served from `main` → `/docs` at https://bounabyazid.github.io/swedish-yki-coach/ after GitHub Pages finishes deploying the latest commit.
 
-GitHub Pages is static hosting; it **does not execute Python or Ollama**. The most reliable workflow is to run the backend locally and open the local address in the browser; this also keeps the responses on your own machine.
+GitHub Pages is static hosting; it **does not execute Python or Ollama**. Browser AI and guided practice run without a backend, while the optional local mode supports larger models. Select Local Ollama only if you have started the bridge.
 
 Optional: use the GitHub-hosted frontend with the local bridge:
 ```sh
 python backend/server.py --github-origin https://bounabyazid.github.io
 ```
-Copy the temporary bridge token printed in the terminal into the GitHub site's **AI tutor → Connection settings → Bridge token**. Use **http://127.0.0.1:8000** as the backend address, then connect. Modern browsers may require local-network permission or block such connections; if this happens use the local site instead. The bridge listens only on loopback, allows the exact trusted GitHub Pages origin, requires a fresh session token for it, and does not expose Ollama directly. Never publish your token, change the bind address to 0.0.0.0, or expose the bridge via a public tunnel. A token expires when the bridge stops.
+Copy the temporary bridge token printed in the terminal into the GitHub site's **AI tutor → Local Ollama → Connection settings → Bridge token**. Use **http://127.0.0.1:8000** as the backend address, then connect. Modern browsers may require local-network permission or block such connections; if this happens use the local site instead. The bridge listens only on loopback, allows the exact trusted GitHub Pages origin, requires a fresh session token for it, and does not expose Ollama directly. Never publish your token, change the bind address to 0.0.0.0, or expose the bridge via a public tunnel. A token expires when the bridge stops.
 
 ## Project structure
 ```

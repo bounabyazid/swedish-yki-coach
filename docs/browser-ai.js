@@ -1,0 +1,76 @@
+"use strict";
+// Browser-only model client; the worker keeps model loading and inference off the UI thread.
+const SofiaBrowserAI=(()=>{
+  let worker=null, pending=null, serial=0, ready=false;
+  function cancel(reason='Browser AI stopped. Start it again when ready.'){
+    if(worker)worker.terminate();worker=null;ready=false;
+    if(pending){let p=pending;pending=null;clearTimeout(p.timer);p.reject(Error(reason))}
+  }
+  function call(action, data={}, onProgress=()=>{}){
+    if(pending)return Promise.reject(Error('Browser AI is already working.'));
+    if(!worker){
+      try{worker=new Worker(new URL('browser-ai-worker.js?v=hosted-1',location.href),{type:'module'})}
+      catch(e){return Promise.reject(e)}
+      worker.onerror=()=>cancel('Browser AI failed to start. Check your internet connection, available memory and browser support, or use Guided practice.');
+      worker.onmessageerror=()=>cancel('Browser AI communication failed. Please retry.');
+      worker.onmessage=({data:m})=>{
+        if(!pending||m.id!==pending.id)return;
+        if(m.progress!==undefined||m.status){pending.onProgress(m);return}
+        let p=pending;pending=null;clearTimeout(p.timer);
+        if(m.error){p.reject(Error(m.error));return}
+        p.resolve(m.result);
+      };
+    }
+    return new Promise((resolve,reject)=>{
+      let id=++serial;
+      pending={id,resolve,reject,onProgress,timer:setTimeout(()=>cancel(action==='load'?'Model download or initialization timed out. Retry or use Guided practice.':'Browser AI took too long. Retry or use Guided practice.'),action==='load'?900000:240000)};
+      try{worker.postMessage({id,action,...data})}catch(e){cancel(e.message)}
+    });
+  }
+  async function load(onProgress){if(ready)return true;try{await call('load',{},onProgress);ready=true;return true}catch(e){cancel();throw e}}
+  async function generate(messages){if(!ready)throw Error('Start browser AI first.');return call('generate',{messages})}
+  return {load,generate,cancel,isReady:()=>ready};
+})();
+
+function sofiaPracticeTask(payload){
+  const level=Number(payload.level)||0, skill=['reading','listening','speaking','writing'].includes(payload.skill)?payload.skill:'speaking';
+  const pool=U.filter(u=>u.level===level&&u[skill]);
+  const count=payload.history.filter(m=>m.role==='user').length;
+  const u=pool[count%pool.length]||U[0], e=u[skill];
+  const comprehension=skill==='listening'||skill==='reading';
+  const prompt=comprehension?(skill==='reading'?e.text+'\n\n':'')+e.q+'\n'+e.choices.map((x,i)=>String.fromCharCode(65+i)+'. '+x).join('\n'):e.prompt;
+  return {reply:skill==='listening'?'Lyssna på texten och välj rätt svar.':skill==='reading'?'Läs texten och välj rätt svar.':'Öva på uppgiften nedan. Svara på svenska när du är klar.',
+    swedish_audio:skill==='listening'?e.text:skill==='reading'?'Läs texten och välj rätt svar.':e.prompt,
+    task:{skill,prompt,time_seconds:e.time||(skill==='listening'?60:120),answer_guidance:comprehension?'Listen or read again and look for the specific information.':e.help,practice_unit:U.indexOf(u)},focus:[]};
+}
+function sofiaGuidedReply(p){
+  if((p.mode==='lesson'||p.mode==='mock')&&!p.taskContext)return sofiaPracticeTask(p);
+  const recent=p.history.filter(m=>m.role==='user').length;
+  const pool=U.filter(u=>u.level===Number(p.level)),u=pool[recent%pool.length]||U[0];
+  const lesson=U[p.taskContext?.practice_unit];
+  let reply,audio;
+  if(lesson&&p.taskContext){
+    const e=lesson[p.taskContext.previous_task];
+    if(e?.choices){const expected=e.choices[e.a];const answer=p.message.trim().toLowerCase();const found=answer===expected.toLowerCase()||answer===String.fromCharCode(97+e.a)||answer===String(e.a+1);
+      audio=found?'Bra jobbat!':'Vi går igenom svaret.';reply=audio+'\n'+ 'Expected answer: '+expected+'\n'+e.why;
+    }else if(e?.criteria){audio='Jämför ditt svar med exemplet.';reply=audio+'\nSelf-check:\n'+e.criteria.join('\n')+'\nExample: '+e.model;}
+  }
+  if(!reply&&p.mode==='explain'){audio=u.vocab.map(v=>v[0]).join('. ');reply=u.grammar+'\n\nPractise these words:\n'+u.vocab.map(v=>v.join(' — ')).join('\n')+'\n\nWrite one sentence using a new word.'}
+  if(!reply&&(p.mode==='feedback'||p.taskContext)){audio='Läs ditt svar en gång till.';reply=audio+'\nGuided self-check (not AI correction):\n• Is the verb in the correct position?\n• Do the nouns and adjectives agree?\n• Does each sentence answer the question?\n\nGrammar tip: '+u.grammar}
+  if(!reply){const questions=['Vad heter du och var bor du?','Vad brukar du göra på fritiden?','Berätta om din familj eller dina vänner.','Vad tycker du om att göra på helgen?','Hur ser en vanlig dag ut för dig?','Vad skulle du vilja lära dig härnäst?'];audio=questions[recent%questions.length];reply=(recent?'Tack för ditt svar!\n':'Hej! Vi övar svenska tillsammans.\n')+audio;}
+  return {reply,swedish_audio:audio,focus:[]};
+}
+function sofiaBrowserMessages(p){
+  const level=['A1–A2','B1–B2','C1–C2'][p.level]||'A1–A2';
+  const task=p.taskContext?.prompt?'\nExercise: '+String(p.taskContext.prompt).slice(0,1200):'';
+  const mode={conversation:'Have a conversation. Ask one question and correct at most one clear mistake.',feedback:'Give a short correction with a corrected example and one explanation.',explain:'Explain one grammar or vocabulary point and give a Swedish example.'}[p.taskContext?'feedback':p.mode]||'Respond as a Swedish teacher.';
+  return [{role:'system',content:'You are Sofia, a friendly Swedish language tutor for YKI practice. Level '+level+'. '+mode+' Use clear, natural Swedish appropriate to the level. Respond in Swedish, in 2–5 short sentences, no markdown. Do not invent grades or claim to assess pronunciation. '+task},
+    ...p.history.slice(-4).filter(m=>['user','assistant'].includes(m.role)).map(m=>({role:m.role,content:String(m.content).slice(0,700)})),{role:'user',content:String(p.message).slice(0,1600)}];
+}
+async function sofiaBrowserReply(p){
+  if((p.mode==='lesson'||p.mode==='mock')&&!p.taskContext)return sofiaPracticeTask(p);
+  // Fixed comprehension tasks have known answers; score against the source rather than guessing.
+  if(p.taskContext?.practice_unit!==undefined&&['listening','reading'].includes(p.taskContext.previous_task))return sofiaGuidedReply(p);
+  const reply=await SofiaBrowserAI.generate(sofiaBrowserMessages(p));
+  return {reply,swedish_audio:reply,focus:[]};
+}

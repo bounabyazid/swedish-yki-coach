@@ -81,8 +81,8 @@ const SofiaVoice=(()=>{
     const label=el('voiceSessionState');if(label)label.textContent=session?stage:'Ready for a voice conversation';
     const engine=el('voiceEngine');if(engine)engine.textContent=aiHealth?.voice_ready?'Local Piper Swedish voice · audio-driven lip-sync':deviceSwedishVoice()?'Device Swedish voice · automatic neural fallback available':browserVoiceReady?'Browser Swedish neural voice · audio-driven lip-sync':'Browser Swedish neural voice · first use downloads about 100 MB; no Windows voice required.';
     const view=el('aiForm');if(view)for(const control of view.querySelectorAll('button,textarea'))control.disabled=session||aiBusy||(!aiConnected&&control.type==='submit');
-    for(const selector of ['#aiConnectBtn','#aiReset','#aiLevel','#aiSkill','[data-ai-mode]','[data-ai-quick]']){
-      document.querySelectorAll(selector).forEach(control=>{control.disabled=session||aiBusy||(control.hasAttribute('data-ai-quick')&&!aiConnected)})
+    for(const selector of ['#aiConnectBtn','#aiProvider','#aiReset','#aiLevel','#aiSkill','[data-ai-mode]','[data-ai-quick]']){
+      document.querySelectorAll(selector).forEach(control=>{control.disabled=session||aiBusy||(control.id==='aiConnectBtn'&&aiConnected&&typeof aiProvider!=='undefined'&&aiProvider!=='ollama')||(control.hasAttribute('data-ai-quick')&&!aiConnected)})
     }
   }
   function setStage(value,text){stage=value;if(text!==undefined)caption=text;update()}
@@ -250,7 +250,7 @@ const SofiaVoice=(()=>{
     const first=mode==='mock'?'Begin an original YKI-style speaking rehearsal at my selected level. Act as the examiner and give me one speaking prompt in Swedish.':'Begin our Swedish voice conversation at my selected level. Ask me one question in Swedish.';
     const result=await aiSend(first,mode,true);
     if(!session||id!==sessionId)return;
-    if(result?.spoken)listen(id);else{stopSession();showToast('Could not start the spoken session. Check local AI and Swedish voice settings.')}
+    if(result?.spoken)listen(id);else{stopSession();showToast('Could not start the spoken session. Check your selected coaching engine and Swedish voice settings.')}
   }
   function renderPanel(){
     const anchor=el('aiForm');if(!anchor||el('voiceSessionPanel'))return;

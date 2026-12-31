@@ -5,7 +5,7 @@ const script=fs.readFileSync(path.join(__dirname,'../docs/ai.js'),'utf8');
 function context(host, token=''){
  let requests=[],ctx={URL,AbortSignal,TypeError,location:{hostname:host,origin:'http://'+host+':8000',hash:'#ai'},localStorage:{getItem:()=>null},document:{addEventListener(){}},
   $:s=>s==='#aiEndpoint'?{value:'http://127.0.0.1:8000'}:s==='#aiToken'?{value:token}:null,fetch:async(url,opts)=>{requests.push({url,opts});throw new TypeError('Failed to fetch')}};
- vm.createContext(ctx);vm.runInContext(script+'\naiView=()=>{}; this.check=aiConnect;this.status=()=>({error:aiError,connected:aiConnected,busy:aiBusy});',ctx);return {ctx,requests}
+ vm.createContext(ctx);vm.runInContext(script+'\naiView=()=>{}; this.check=aiConnectOllama;this.status=()=>({error:aiError,connected:aiConnected,busy:aiBusy});',ctx);return {ctx,requests}
 }
 (async()=>{
  let {ctx,requests}=context('bounabyazid.github.io');
