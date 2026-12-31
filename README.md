@@ -18,11 +18,11 @@ A real LLM-based Swedish YKI teaching application powered by Ollama on your comp
    ```sh
    python backend/server.py
    ```
-   On Windows you can use `py backend/server.py` or double-click `start_windows.bat`. On macOS/Linux use `python3 backend/server.py` if needed. If you downloaded the 8B model, run:
+   On Windows you can use `py backend/server.py` or double-click `start_windows.bat` (starts locally installed Ollama if needed, uses qwen3:8b if it is already installed and the default is absent, and opens Sofia’s local AI tutor automatically). On macOS/Linux use `python3 backend/server.py` if needed. If you downloaded the 8B model, run:
    ```sh
    python backend/server.py --model qwen3:8b
    ```
-5. Open **http://127.0.0.1:8000/**, select **AI tutor**, press **Connect / check model**, and send your first question. Start from Basic A1–A2 and adjust the target as your skills grow.
+5. Open **http://127.0.0.1:8000/#ai**. Sofia automatically checks the local model on the first visit; press **Connect / check model** to retry after installing or restarting Ollama. Keep the terminal open while studying. The guide and progress on your GitHub Pages origin are separate from the local origin. Start from Basic A1–A2 and adjust the target as your skills grow.
 
 ## What makes the tutor an agent
 
@@ -111,6 +111,7 @@ python -m unittest discover -s tests -v
 node tests/test_voice_session.js  # optional, requires Node.js
 node tests/test_browser_voice.js
 node tests/test_direct_audio.js
+node tests/test_connection.js
 ```
 After starting the local server, check `http://127.0.0.1:8000/api/health`. It distinguishes whether Ollama is reachable and the requested model is installed. Real generation is only available after the local model is running; integration tests use a fixture server.
 
