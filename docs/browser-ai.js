@@ -1,20 +1,21 @@
 "use strict";
 // Browser-only model client; the worker keeps model loading and inference off the UI thread.
 const SofiaBrowserAI=(()=>{
-  let worker=null, pending=null, serial=0, ready=false;
+  let worker=null, pending=null, serial=0, readyModel=null;
   function cancel(reason='Browser AI stopped. Start it again when ready.'){
-    if(worker)worker.terminate();worker=null;ready=false;
+    if(worker)worker.terminate();worker=null;readyModel=null;
     if(pending){let p=pending;pending=null;clearTimeout(p.timer);p.reject(Error(reason))}
   }
   function call(action, data={}, onProgress=()=>{}){
     if(pending)return Promise.reject(Error('Browser AI is already working.'));
     if(!worker){
-      try{worker=new Worker(new URL('browser-ai-worker.js?v=hosted-5',location.href),{type:'module'})}
+      try{worker=new Worker(new URL('browser-ai-worker.js?v=model-select-1',location.href),{type:'module'})}
       catch(e){return Promise.reject(e)}
-      worker.onerror=()=>cancel('Browser AI failed to start. Check your internet connection, available memory and browser support, or use Guided practice.');
-      worker.onmessageerror=()=>cancel('Browser AI communication failed. Please retry.');
+      const current=worker;
+      worker.onerror=()=>{if(worker===current)cancel('Browser AI failed to start. Check your internet connection, available memory and browser support, or use Guided practice.')};
+      worker.onmessageerror=()=>{if(worker===current)cancel('Browser AI communication failed. Please retry.')};
       worker.onmessage=({data:m})=>{
-        if(!pending||m.id!==pending.id)return;
+        if(worker!==current||!pending||m.id!==pending.id)return;
         if(m.progress!==undefined||m.status){pending.onProgress(m);return}
         let p=pending;pending=null;clearTimeout(p.timer);
         if(m.error){p.reject(Error(m.error));return}
@@ -27,9 +28,15 @@ const SofiaBrowserAI=(()=>{
       try{worker.postMessage({id,action,...data})}catch(e){cancel(e.message)}
     });
   }
-  async function load(onProgress){if(ready)return true;try{await call('load',{},onProgress);ready=true;return true}catch(e){cancel();throw e}}
-  async function generate(messages){if(!ready)throw Error('Start browser AI first.');return call('generate',{messages})}
-  return {load,generate,cancel,isReady:()=>ready};
+  async function load(modelId,onProgress){
+    if(!Object.hasOwn(SofiaBrowserModels,modelId))throw Error('Choose a supported browser model.');
+    if(pending)throw Error('Browser AI is already working.');
+    if(readyModel===modelId)return true;
+    if(worker)cancel();
+    try{await call('load',{modelId},onProgress);readyModel=modelId;return true}catch(e){cancel();throw e}
+  }
+  async function generate(messages){if(!readyModel)throw Error('Start browser AI first.');return call('generate',{messages,modelId:readyModel})}
+  return {load,generate,cancel,isReady:(modelId)=>!!readyModel&&(!modelId||readyModel===modelId)};
 })();
 
 function sofiaPracticeTask(payload){
@@ -60,22 +67,23 @@ function sofiaGuidedReply(p){
   if(!reply){const questions=['Vad heter du och var bor du?','Vad brukar du göra på fritiden?','Berätta om din familj eller dina vänner.','Vad tycker du om att göra på helgen?','Hur ser en vanlig dag ut för dig?','Vad skulle du vilja lära dig härnäst?'];audio=questions[recent%questions.length];reply=(recent?'Tack för ditt svar!\n':'Hej! Vi övar svenska tillsammans.\n')+audio;}
   return {reply,swedish_audio:audio,focus:[]};
 }
-function sofiaBrowserMessages(p){
+function sofiaBrowserMessages(p,modelId){
   const level=['A1–A2','B1–B2','C1–C2'][p.level]||'A1–A2';
   const task=p.taskContext?.prompt?'\nExercise: '+String(p.taskContext.prompt).slice(0,1200):'';
+  const suffix=SofiaBrowserModels[modelId]?.thinking?' /no_think':'';
   const selected=p.taskContext?'feedback':p.mode;
   const mode={conversation:'Besvara elevens fråga och ställ en enkel följdfråga.',feedback:'Rätta ett tydligt fel. Visa en korrekt mening och förklara kort.',explain:'Förklara en grammatikregel eller ett ord med ett exempel.'}[selected]||'Hjälp eleven.';
   const examples=selected==='feedback'?[{role:'user',content:'Rätta meningen: Jag bor på Helsingfors.'},{role:'assistant',content:'Säg: Jag bor i Helsingfors. Vi använder i framför en stad.'}]:selected==='explain'?[{role:'user',content:'Hur använder jag ordet brukar?'},{role:'assistant',content:'Brukar betyder att man gör något regelbundet. Jag brukar läsa på kvällen. Vad brukar du göra?'}]:[{role:'user',content:'Hej! Jag heter Sara. Vad heter du?'},{role:'assistant',content:'Hej Sara! Jag heter Sofia. Trevligt att träffas! Var bor du?'}];
   const history=p.history.slice(-4).filter(m=>['user','assistant'].includes(m.role)).map(m=>({role:m.role,content:String(m.content).slice(0,500)}));
   if(history[0]?.role==='assistant')history.shift();
   while(history.at(-1)?.role==='user')history.pop();
-  return [{role:'system',content:'Du är Sofia, en svensklärare. Elevens nivå är '+level+'. '+mode+' Svara på korrekt svenska med två enkla meningar. Bedöm inte uttal. '+task+' /no_think'},
-    ...examples,...history,{role:'user',content:String(p.message).slice(0,1600)+' /no_think'}];
+  return [{role:'system',content:'Du är Sofia, en svensklärare. Elevens nivå är '+level+'. '+mode+' Svara på korrekt svenska med två enkla meningar. Bedöm inte uttal. '+task+suffix},
+    ...examples,...history,{role:'user',content:String(p.message).slice(0,1600)+suffix}];
 }
-async function sofiaBrowserReply(p){
+async function sofiaBrowserReply(p,modelId){
   if((p.mode==='lesson'||p.mode==='mock')&&!p.taskContext)return sofiaPracticeTask(p);
   // Fixed comprehension tasks have known answers; score against the source rather than guessing.
   if(p.taskContext?.practice_unit!==undefined&&['listening','reading'].includes(p.taskContext.previous_task))return sofiaGuidedReply(p);
-  const reply=await SofiaBrowserAI.generate(sofiaBrowserMessages(p));
+  const reply=await SofiaBrowserAI.generate(sofiaBrowserMessages(p,modelId));
   return {reply,swedish_audio:reply,focus:[]};
 }

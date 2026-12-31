@@ -81,7 +81,7 @@ const SofiaVoice=(()=>{
     const label=el('voiceSessionState');if(label)label.textContent=session?stage:'Ready for a voice conversation';
     const engine=el('voiceEngine');if(engine)engine.textContent=aiHealth?.voice_ready?'Local Piper Swedish voice · audio-driven lip-sync':deviceSwedishVoice()?'Device Swedish voice · automatic neural fallback available':browserVoiceReady?'Browser Swedish neural voice · audio-driven lip-sync':'Browser Swedish neural voice · first use downloads about 100 MB; no Windows voice required.';
     const view=el('aiForm');if(view)for(const control of view.querySelectorAll('button,textarea'))control.disabled=session||aiBusy||(!aiConnected&&control.type==='submit');
-    for(const selector of ['#aiConnectBtn','#aiProvider','#aiReset','#aiLevel','#aiSkill','[data-ai-mode]','[data-ai-quick]']){
+    for(const selector of ['#aiConnectBtn','#aiProvider','#aiBrowserModel','#aiReset','#aiLevel','#aiSkill','[data-ai-mode]','[data-ai-quick]']){
       document.querySelectorAll(selector).forEach(control=>{control.disabled=session||aiBusy||(control.id==='aiConnectBtn'&&aiConnected&&typeof aiProvider!=='undefined'&&aiProvider!=='ollama')||(control.hasAttribute('data-ai-quick')&&!aiConnected)})
     }
   }

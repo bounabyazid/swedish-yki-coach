@@ -1,7 +1,8 @@
 "use strict";
 const AI_STORE='sofia-ai-v2';
-let aiMemory={history:[],focus:[],level:0,skill:'speaking',mode:'conversation',lastTask:null,lastAudio:''};
+let aiMemory={history:[],focus:[],level:0,skill:'speaking',mode:'conversation',browserModel:'qwen3-0.6',lastTask:null,lastAudio:''};
 try{const stored=JSON.parse(localStorage.getItem(AI_STORE)||'{}');aiMemory={...aiMemory,...stored}}catch(e){}
+if(!Object.hasOwn(SofiaBrowserModels,aiMemory.browserModel))aiMemory.browserModel='qwen3-0.6';
 const aiIsLocal=['127.0.0.1','localhost'].includes(location.hostname);
 let aiEndpoint=aiIsLocal?location.origin:'http://127.0.0.1:8000';
 let aiLocalAutoAttempted=false;
@@ -23,8 +24,8 @@ async function aiConnect(){
   if(aiProvider==='guided'){aiHealth={ready:true,model:'Guided practice',voice_ready:false};aiConnected=true;aiView();return}
   aiBusy=true;aiLoading=true;aiLoadProgress='Preparing the model…';aiView();
   try{
-    await SofiaBrowserAI.load(p=>{aiLoadProgress=p.progress===undefined?'Preparing '+(p.file||'model'):'Downloading '+(p.file||'model')+' · '+p.progress+'%';const el=$('#aiBrowserProgress');if(el)el.textContent=aiLoadProgress});
-    aiHealth={ready:true,model:'Browser AI · Qwen3 0.6B',voice_ready:false};aiConnected=true;
+    await SofiaBrowserAI.load(aiMemory.browserModel,p=>{aiLoadProgress=p.progress===undefined?'Preparing '+(p.file||'model'):'Downloading '+(p.file||'model')+' · '+p.progress+'%';const el=$('#aiBrowserProgress');if(el)el.textContent=aiLoadProgress});
+    aiHealth={ready:true,model:'Browser AI · '+SofiaBrowserModels[aiMemory.browserModel].label,voice_ready:false};aiConnected=true;
   }catch(e){aiError='Browser AI: '+e.message+' You can use Guided practice without downloading an AI model.'}
   finally{aiBusy=false;aiLoading=false;aiLoadProgress='';if(location.hash==='#ai')aiView()}
 }
@@ -32,6 +33,10 @@ function aiChooseProvider(value){
   if(aiBusy||SofiaVoice.active||!['browser','guided','ollama'].includes(value)||value===aiProvider)return;
   SofiaBrowserAI.cancel();aiProvider=value;aiHealth=null;aiConnected=false;aiError='';aiView();
   if(value==='guided')aiConnect();
+}
+function aiChooseBrowserModel(value){
+  if(aiProvider!=='browser'||aiBusy||SofiaVoice.active||!Object.hasOwn(SofiaBrowserModels,value)||value===aiMemory.browserModel)return;
+  SofiaBrowserAI.cancel();aiMemory.browserModel=value;aiHealth=null;aiConnected=false;aiError='';aiLoadProgress='';aiSave();aiView();
 }
 function aiBrowserStop(){SofiaBrowserAI.cancel();aiConnected=false;aiHealth=null}
 async function aiConnectOllama(){
@@ -54,8 +59,10 @@ const AI_QUICK=[
 ];
 function aiView(){
  const last=aiMemory.lastTask;
+ const model=SofiaBrowserModels[aiMemory.browserModel];
+ const modelPicker='<label class="label-small" for="aiBrowserModel">Browser AI model</label><select id="aiBrowserModel" '+(aiBusy?'disabled':'')+'>'+Object.entries(SofiaBrowserModels).map(([id,m])=>'<option value="'+esc(id)+'" '+(aiMemory.browserModel===id?'selected':'')+'>'+esc(m.label)+' · ~'+m.size+' MB'+(id==='qwen3-0.6'?' (recommended)':' (smaller)')+'</option>').join('')+'</select><p class="caption">'+esc(model.description)+' First use downloads about '+model.size+' MB plus runtime. Replies are generated privately on your device. Both options are experimental and can produce incorrect Swedish; use guided practice for verified exercises.</p>';
  const setup=aiIsLocal?'<p class="caption">Keep the local Sofia terminal open. No bridge token is needed on this local page.</p>':'<div class="tip"><b>Run the AI tutor locally (recommended)</b><p>GitHub Pages cannot run Python or Ollama. Download and extract Sofia, install Python and Ollama if needed, then double-click start_windows.bat.</p><div class="row"><a class="outline small" href="https://github.com/bounabyazid/swedish-yki-coach/archive/refs/heads/main.zip">Download Sofia ZIP</a><a class="primary small" href="'+esc(aiEndpoint)+'/#ai" target="_blank" rel="noopener">Open local Sofia</a><a href="'+esc(aiEndpoint)+'/api/health" target="_blank" rel="noopener">Check bridge</a></div><p class="caption">To use the hosted page instead, start the bridge with <code>python backend/server.py --github-origin https://bounabyazid.github.io</code> and enter the temporary token below. Never share the token.</p></div>';
- const engine=aiProvider==='ollama'?((!aiConnected?setup:'')+'<details '+(!aiConnected?'open':'')+'><summary>Connection settings</summary><div class="grid-2"><label><span class="label-small">Backend address</span><input id="aiEndpoint" type="url" value="'+esc(aiEndpoint)+'" placeholder="http://127.0.0.1:8000"></label><label><span class="label-small">Bridge token (GitHub Pages only)</span><input id="aiToken" type="password" value="'+esc(aiToken)+'" autocomplete="off" placeholder="Token printed by local server"></label></div><div class="row"><button id="aiConnectBtn" class="primary" '+(aiBusy?'disabled':'')+'>'+(aiBusy?'Connecting or generating…':'Connect / check model')+'</button><span class="caption">Recommended models: qwen3:14b or qwen3:8b. Change with --model when starting Python.</span></div></details>'):aiProvider==='guided'?'<p class="caption">Built-in Swedish exercises and scripted conversation prompts. Guided practice does not generate AI corrections.</p><button id="aiConnectBtn" class="primary" '+(aiConnected?'disabled':'')+'>'+(aiConnected?'Ready to practise':'Start guided practice')+'</button>':'<p class="caption">On first use, Sofia downloads a small Qwen3 0.6B model (about 618 MB plus runtime). It generates replies privately on your device. A modern desktop browser and sufficient memory are recommended. This experimental model can produce incorrect Swedish. Use guided practice for verified exercises.</p><div class="row"><button id="aiConnectBtn" class="primary" '+(aiBusy||aiConnected?'disabled':'')+'>'+(aiConnected?'Browser AI ready':aiLoading?'Loading…':'Start browser AI')+'</button>'+(aiBusy?'<button class="outline small" id="aiCancelBrowser">Stop AI</button>':'<button class="outline small" id="aiGuidedNow">Use guided practice now</button>')+'</div><p class="caption" id="aiBrowserProgress" role="status">'+esc(aiLoadProgress)+'</p>';
+ const engine=aiProvider==='ollama'?((!aiConnected?setup:'')+'<details '+(!aiConnected?'open':'')+'><summary>Connection settings</summary><div class="grid-2"><label><span class="label-small">Backend address</span><input id="aiEndpoint" type="url" value="'+esc(aiEndpoint)+'" placeholder="http://127.0.0.1:8000"></label><label><span class="label-small">Bridge token (GitHub Pages only)</span><input id="aiToken" type="password" value="'+esc(aiToken)+'" autocomplete="off" placeholder="Token printed by local server"></label></div><div class="row"><button id="aiConnectBtn" class="primary" '+(aiBusy?'disabled':'')+'>'+(aiBusy?'Connecting or generating…':'Connect / check model')+'</button><span class="caption">Recommended models: qwen3:14b or qwen3:8b. Change with --model when starting Python.</span></div></details>'):aiProvider==='guided'?'<p class="caption">Built-in Swedish exercises and scripted conversation prompts. Guided practice does not generate AI corrections.</p><button id="aiConnectBtn" class="primary" '+(aiConnected?'disabled':'')+'>'+(aiConnected?'Ready to practise':'Start guided practice')+'</button>':modelPicker+'<div class="row"><button id="aiConnectBtn" class="primary" '+(aiBusy||aiConnected?'disabled':'')+'>'+(aiConnected?'Browser AI ready':aiLoading?'Loading…':'Start browser AI')+'</button>'+(aiBusy?'<button class="outline small" id="aiCancelBrowser">Stop AI</button>':'<button class="outline small" id="aiGuidedNow">Use guided practice now</button>')+'</div><p class="caption" id="aiBrowserProgress" role="status">'+esc(aiLoadProgress)+'</p>';
  const history=aiMemory.history.length?aiMemory.history.map(x=>'<div class="ai-message '+(x.role==='user'?'ai-user':'ai-assistant')+'"><div class="ai-who">'+(x.role==='user'?'You':'Sofia')+'</div><div class="ai-text">'+esc(x.content)+'</div>'+(x.role==='assistant'&&x.audio?'<button class="outline small" data-say="'+esc(x.audio)+'" aria-label="Hear Swedish example">🔊 Hear Swedish</button>':'')+'</div>').join(''):'<div class="ai-message ai-assistant"><div class="ai-who">Sofia</div><div class="ai-text">Hej! Let’s practise. I can correct your sentences, design fresh exercises, role-play, and help you improve at your level. Choose a coaching mode above to begin.</div></div>';
  $('#main').innerHTML=title('AI tutor · Sofia','Practise Swedish with Sofia directly on this website.')+
  '<div class="card ai-connect"><div class="row spread"><div><h3>Choose your coach</h3><span class="caption">No local server needed for the hosted options.</span></div>'+aiStatus()+'</div><label class="label-small" for="aiProvider">Coaching engine</label><select id="aiProvider" '+(aiBusy?'disabled':'')+'><option value="browser" '+(aiProvider==='browser'?'selected':'')+'>Browser AI (experimental, free)</option><option value="guided" '+(aiProvider==='guided'?'selected':'')+'>Guided practice (instant, no AI model)</option><option value="ollama" '+(aiProvider==='ollama'?'selected':'')+'>Local Ollama (optional, larger model)</option></select>'+engine+'<div role="alert" class="ai-error '+(!aiError?'hide':'')+'">'+esc(aiError)+'</div></div>'+
@@ -65,6 +72,7 @@ function aiView(){
  '<div class="card" style="margin-top:14px"><h3>Personal learning memory</h3><p class="caption">Your recent conversation, practice progress and focus targets are saved in this browser. Delete the memory using the button above.</p>'+(aiMemory.focus.length?'<ul class="steps">'+aiMemory.focus.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':'<p class="caption">No individual learning targets yet. Complete a live coaching session to identify them.</p>')+'<div class="tip">AI feedback is a study aid, not an official YKI evaluation. Models can make mistakes, especially with advanced Swedish, idioms and register. Verify important corrections against trusted Swedish-language sources.</div></div>';
  $('#aiConnectBtn').onclick=aiConnect;
  $('#aiProvider').onchange=e=>aiChooseProvider(e.target.value);
+ if($('#aiBrowserModel'))$('#aiBrowserModel').onchange=e=>aiChooseBrowserModel(e.target.value);
  if($('#aiCancelBrowser'))$('#aiCancelBrowser').onclick=aiBrowserStop;
  if($('#aiGuidedNow'))$('#aiGuidedNow').onclick=()=>aiChooseProvider('guided');
  if($('#aiEndpoint'))$('#aiEndpoint').onchange=e=>{try{aiEndpoint=verifyLocalURL(e.target.value)}catch(err){aiError=err.message}};
@@ -85,13 +93,13 @@ function aiView(){
 async function aiSend(raw,overrideMode,voiceTurn=false){
   let message=(raw||'').trim();if(!message||aiBusy||(SofiaVoice.active&&!voiceTurn))return;
   if(!aiConnected){aiError='Start a coaching engine first. Your draft is still here.';aiDraft=message;aiView();return}
-  aiError='';aiBusy=true;aiDraft='';let engine=aiProvider==='browser'?'browser-qwen3-0.6-v2':aiProvider;let history=aiMemory.history.filter(m=>aiProvider!=='browser'||m.engine===engine).slice(-10).map(({role,content})=>({role,content}));aiMemory.history.push({role:'user',content:message,engine});
+  aiError='';aiBusy=true;aiDraft='';let engine=aiProvider==='browser'?SofiaBrowserModels[aiMemory.browserModel].historyKey:aiProvider;let history=aiMemory.history.filter(m=>aiProvider!=='browser'||m.engine===engine).slice(-10).map(({role,content})=>({role,content}));aiMemory.history.push({role:'user',content:message,engine});
   let context=aiContext|| (aiMemory.lastTask&&(!overrideMode||voiceTurn)?{prompt:aiMemory.lastTask.prompt,previous_task:aiMemory.lastTask.skill,practice_unit:aiMemory.lastTask.practice_unit}:null);
   const payload={message,history,voice_turn:voiceTurn,level:aiMemory.level,skill:voiceTurn?'speaking':aiMemory.skill,mode:overrideMode||aiMemory.mode,progress:aiProgress(),focus:aiMemory.focus,taskContext:context};
   aiSave();aiView();
   try{
     let j;
-    if(aiProvider==='browser')j=await sofiaBrowserReply(payload);
+    if(aiProvider==='browser')j=await sofiaBrowserReply(payload,aiMemory.browserModel);
     else if(aiProvider==='guided')j=sofiaGuidedReply(payload);
     else {let response=await fetch(aiEndpoint+'/api/coach',{method:'POST',headers:aiHeaders(),body:JSON.stringify(payload),signal:AbortSignal.timeout(250000)});j=await response.json();if(!response.ok)throw Error(j.error||'Invalid model response.')}
     if(!j?.reply)throw Error('Invalid model response.');
